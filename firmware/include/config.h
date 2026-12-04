@@ -4,7 +4,7 @@
 // ============================================================
 
 // Verzia firmvéru (ukáže sa na webe v záložke Systém)
-#define FW_VERSION    "11.7"
+#define FW_VERSION    "11.8"
 
 // ---------- Rotačný enkodér KY-040 ----------
 #define PIN_ENC_CLK   10
@@ -64,6 +64,14 @@
 #define BTN_WIFI_RESET_MS     5000   // podržanie = vymazanie WiFi
 #define VOLUME_MAX            21
 #define VOLUME_DEFAULT        10
+// Krivka hlasitosti (v11.8): hlasitosť v dB pre každý krok 0..VOLUME_MAX.
+// Rovnaký krok ~2,2 dB = ucho vníma rast rovnomerne (krok 1 je potichu,
+// ale počuť). 0 dB = plná hlasitosť. Krok 0 je vždy ticho. Keď chceš
+// tichšie minimum, zníž prvé číslo (napr. -50) a ostatné rozlož rovnomerne.
+#define VOLUME_DB_TABLE  { -99.0f, \
+    -44.0f, -41.8f, -39.6f, -37.4f, -35.2f, -33.0f, -30.8f, -28.6f, -26.4f, -24.2f, \
+    -22.0f, -19.8f, -17.6f, -15.4f, -13.2f, -11.0f,  -8.8f,  -6.6f,  -4.4f,  -2.2f, \
+      0.0f }
 #define START_VOL_DEFAULT     6     // hlasitosť po zapnutí (v11.3)
 #define START_VOL_LAST        255   // = hrať s poslednou hlasitosťou
 

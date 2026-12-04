@@ -44,6 +44,22 @@ static void setTitle(const char* t) {
   xSemaphoreGive(mtx);
 }
 
+// Krivka hlasitosti (v11.8). Knižnica má predvolenú krivku, pri ktorej
+// je dolná polovica gombíka takmer ticho (-60 až -31 dB) a od stredu
+// hlasitosť rastie skokom. Tu má každý krok vlastnú hodnotu v dB
+// (tabuľka VOLUME_DB_TABLE v config.h); medzi krokmi sa plynulo prechádza,
+// lebo knižnica mení hlasitosť postupne (bez lupnutia).
+static const float volDb[VOLUME_MAX + 1] = VOLUME_DB_TABLE;
+static float volumeCurve(float t) {          // t = krok / VOLUME_MAX (0..1)
+  float x = t * VOLUME_MAX;
+  if (x <= 0.0f) return -60.0f;
+  if (x >= VOLUME_MAX) return volDb[VOLUME_MAX];
+  int i = (int)x;
+  float f = x - i;
+  float a = i == 0 ? volDb[1] - 6.0f : volDb[i];   // pod krokom 1 doznieva do ticha
+  return a + (volDb[i + 1] - a) * f;
+}
+
 static void onAudioInfo(Audio::msg_t m) {
   switch (m.e) {
     case Audio::evt_streamtitle:
@@ -196,6 +212,7 @@ void begin() {
   audio.setPinout(PIN_I2S_BCLK, PIN_I2S_LRC, PIN_I2S_DOUT);
   audio.setConnectionTimeout(AUDIO_TIMEOUT_MS, AUDIO_TIMEOUT_MS * 2);
   audio.forceMono(true);                     // MAX98357A je jeden reproduktor (L+R)/2
+  audio.setVolumeCurve(volumeCurve);         // rovnomerná hlasitosť (v11.8)
   audio.setVolume(wantVol);
   // jadro 1 (WiFi beží na jadre 0), priorita nad hlavnou slučkou
   xTaskCreatePinnedToCore(audioCtl, "audioCtl", 8192, nullptr, 2, nullptr, 1);
