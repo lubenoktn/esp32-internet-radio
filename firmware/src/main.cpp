@@ -49,6 +49,7 @@
 #include "iss.h"
 #include "iss_alert.h"
 #include "ota.h"
+#include "backup.h"
 #include "saver_screen.h"
 #include <time.h>
 #include "namedays.h"
@@ -959,6 +960,7 @@ void setup() {
                 (unsigned)(ESP.getFreePsram() >> 10),
                 (unsigned)(ESP.getFreeSketchSpace() >> 10));
 
+  Backup::applyPending();                  // obnova zo zálohy po reštarte (v11.9)
   I18n::begin();                           // jazyk rozhrania (v11)
   Namedays::begin();                       // kalendár menín SK / CZ (v11)
   Encoder::begin();
@@ -1034,6 +1036,7 @@ void setup() {
 
 void loop() {
   Ota::loop();
+  Backup::loop();
   if (Ota::busy()) {                       // aktualizácia: displej patrí jej
     WebUI::loop();
     return;
