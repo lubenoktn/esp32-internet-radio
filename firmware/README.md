@@ -17,6 +17,15 @@ Zvuk ide cez I2S zosilňovač MAX98357A (od verzie 9).
 
 Všetky piny sú v `include/config.h`.
 
+## Novinky vo verzii 11.1 – vypnutie rádia
+
+- **Vypnutie gombíkom**: na „Práve hrá“ stiahni hlasitosť na 0 a otoč ešte raz doľava. Objaví sa okno **„Vypínam…“** s pruhom (3 s). Keď medzitým otočíš doprava, rádio hrá ďalej; inak sa vypne.
+- **Vypnuté rádio** nehrá, ale displej ďalej svieti a po 8 s začne striedať obrazovky (počasie, lietadlá, vesmír, meniny podľa nastavenia vo Vesmíre; ak nie je zaškrtnuté nič, striedajú sa všetky). Šetrič sa vtedy nespúšťa, nočný režim funguje ako predtým.
+- **Zapnutie**: otoč gombíkom **doprava** (na Práve hrá alebo na počasí), alebo vyber stanicu, alebo menu → Hrať, alebo na webe ▶ Hrať. Hrá sa s hlasitosťou, akú si mal pred stiahnutím.
+- Položka **Vypnúť** je aj v menu (podržanie gombíka) a na webe (tlačidlo ⏻ Vypnúť).
+- Vypnuté rádio ostane vypnuté aj po výpadku prúdu.
+- **ISS upozornenie** pri vypnutom rádiu: len na displeji, bez hlasu (tlačidlo „Vyskúšať“ na webe hovorí vždy).
+
 ## Novinky vo verzii 11 – jazyky SK / CZ / EN a český kalendár
 
 - **Jazyk rozhrania**: slovenčina, čeština alebo angličtina. Platí pre displej, webovú stránku aj hlasovú hlášku o prelete ISS (Google TTS hovorí v zvolenom jazyku). Prepína sa na webe vpravo hore (SK / CZ / EN) alebo v záložke **Systém → Jazyk a kalendár**. Displej sa prekreslí hneď.

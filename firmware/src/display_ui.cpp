@@ -214,6 +214,7 @@ namespace {
   }
 
   int sleepMin = -1;            // uspávanie: zostávajúce minúty (-1 = vypnuté)
+  bool powerOff = false;        // rádio vypnuté (v11.1)
   uint8_t shownVol = 0;
 
   void drawVolume(uint8_t vol) {
@@ -287,7 +288,12 @@ namespace {
     tft.setTextSize(1);
     tft.setTextColor(playing ? C_OK : C_DIM, C_BG);
     tft.setCursor(10, y + 4);
-    tft.print(LcdFont::tr(playing ? L("> HRÁ", "> HRAJE", "> PLAYING") : L("|| ZASTAVENÉ", "|| ZASTAVENO", "|| STOPPED")));
+    if (powerOff) {
+      tft.setTextColor(C_ACCENT, C_BG);
+      tft.print(LcdFont::tr(L("VYPNUTÉ (otoč >)", "VYPNUTO (otoč >)", "OFF (turn >)")));
+    } else {
+      tft.print(LcdFont::tr(playing ? L("> HRÁ", "> HRAJE", "> PLAYING") : L("|| ZASTAVENÉ", "|| ZASTAVENO", "|| STOPPED")));
+    }
     if (address.length()) {             // adresa webovej stránky vpravo
       tft.setTextColor(C_DIM, C_BG);
       tft.setCursor(W - 10 - (int)address.length() * 6, y + 4);
@@ -556,6 +562,30 @@ void updateSleep(int minutes) {
   if (minutes == sleepMin) return;
   sleepMin = minutes;
   if (view == View::Playing) drawVolume(shownVol);
+}
+
+void setPowerOff(bool off) {
+  powerOff = off;
+  if (view == View::Playing) drawState(lastPlaying);
+}
+
+// Okno "Vypínam..." s pruhom cez obrazovku Práve hrá (zruší ho prekreslenie obrazovky)
+void showPowerOff(int pct) {
+  if (view != View::Playing) return;
+  static int shown = -1;
+  const int bw = W - 40, bh = 74, bx = 20, by = (H - bh) / 2;
+  pct = constrain(pct, 0, 100);
+  if (pct < shown || shown < 0 || pct == 0) {     // nové okno
+    tft.fillRoundRect(bx, by, bw, bh, 8, C_HEADER);
+    tft.drawRoundRect(bx, by, bw, bh, 8, C_ACCENT);
+    Gfx::printCentered(tft, W / 2, by + 10, 2, C_TEXT, LcdFont::tr(L("Vypínam...", "Vypínám...", "Turning off...")));
+    Gfx::printCentered(tft, W / 2, by + bh - 14, 1, C_DIM,
+                       LcdFont::tr(L("otoč doprava = nechaj hrať", "otoč doprava = nech hrát", "turn right = keep playing")));
+    tft.drawRect(bx + 12, by + 32, bw - 24, 14, C_DIM);
+  }
+  shown = pct >= 100 ? -1 : pct;
+  int fw = (bw - 28) * pct / 100;
+  if (fw > 0) tft.fillRect(bx + 14, by + 34, fw, 10, C_ACCENT);
 }
 
 // ---------------- Menu (dlhé stlačenie na "Práve hrá") ----------------

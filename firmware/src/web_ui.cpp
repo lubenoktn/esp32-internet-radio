@@ -39,6 +39,7 @@ namespace {
     doc["fw"]      = Ota::version();
     doc["sleepLeft"] = cb.sleepLeft();
     doc["asleep"]  = cb.asleep();
+    doc["off"]     = cb.isOff();                // vypnuté rádio (v11.1)
     doc["lang"]    = I18n::code();             // jazyk rozhrania (v11)
     doc["cal"]     = Namedays::calLabel(Namedays::calendar());
     {                                       // displej: jas, nočný režim, šetrič (v8)
@@ -561,6 +562,10 @@ void begin(const Callbacks& callbacks) {
   server.on("/api/idle",             HTTP_POST, handleIdle);
   server.on("/api/nameday",          HTTP_GET,  handleNameday);
   server.on("/api/lang",             HTTP_POST, handleLang);
+  server.on("/api/power",            HTTP_POST, [] {
+    cb.power(server.arg("on") == "1");
+    sendState();
+  });
   server.on("/api/space/show",       HTTP_POST, [] { cb.showSpace(); sendSky(); });
   server.on("/api/cal/show",         HTTP_POST, [] { cb.showCalendar(); sendSky(); });
   server.on("/api/iss/alert",        HTTP_POST, handleIssAlert);
