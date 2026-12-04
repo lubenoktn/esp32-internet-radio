@@ -1,0 +1,58 @@
+# 📻 Návod na použitie rádia
+
+Ten istý návod je aj priamo v rádiu: web `http://radio.local` → záložka **Návod** (slovensky, česky aj anglicky podľa jazyka stránky, od verzie 11.4).
+
+## 🎛️ Ovládanie gombíkom
+
+**otočenie** · **klik** (krátko stlačiť) · **dvojklik** (2× rýchlo za sebou) · **podržanie** (asi 1 s, platí po pustení)
+
+| Obrazovka | Otočenie | Klik | Dvojklik | Podržanie |
+|---|---|---|---|---|
+| Práve hrá | hlasitosť | zoznam staníc | počasie | menu |
+| Zoznam staníc | výber stanice | prehrať | – | späť |
+| Menu | výber položky | potvrdiť | – | späť |
+| Počasie | späť + hlasitosť | späť | lietadlá | stop / hrať |
+| Lietadlá | výber lietadla | späť | vesmír | stop / hrať |
+| Vesmír | ďalší prelet ISS | späť | meniny | stop / hrať |
+| Meniny | listovanie po dňoch | späť | späť | stop / hrať |
+
+„Späť“ = na obrazovku Práve hrá. Zo zoznamu staníc a z menu sa rádio vráti samo po 30 s.
+V menu je Stop/Hrať, Vypnúť, Uspať o 15–90 min (a Zrušiť, keď uspávanie beží).
+
+> ⚠️ Podržanie **5 sekúnd** kdekoľvek vymaže nastavenie WiFi a rádio sa reštartuje do režimu nastavenia WiFi.
+
+## ⏻ Vypnutie a zapnutie
+
+- **Vypnúť:** na Práve hrá stoč hlasitosť na 0 a otoč ešte raz doľava – 3 s beží „Vypínam…“ (otočenie doprava to zruší). Alebo v menu *Vypnúť*, alebo na webe ⏻ Vypnúť.
+- **Vypnuté rádio** nehrá, ale ostáva vo WiFi: displej strieda počasie, lietadlá, vesmír a meniny a web funguje.
+- **Zapnúť:** na Práve hrá (alebo počasí) otoč doprava, alebo podrž gombík na inej obrazovke, alebo na webe ▶ Hrať.
+- **Hlasitosť po zapnutí** (aj po zapojení do zásuvky) sa nastavuje na webe: pevná (predvolene 6) alebo „ako naposledy“.
+- Po výpadku prúdu sa rádio vráti do stavu, v akom bolo – hrá alebo je vypnuté.
+
+## 💤 Uspávanie
+
+Podrž gombík → menu → *Uspať o 15–90 min*, alebo na webe 💤 Uspávanie. Poslednú minútu sa rádio postupne stišuje, potom prestane hrať a displej zhasne (v noci ostanú stlmené hodiny). Prvý dotyk gombíka len rozsvieti displej; hrať znova spustíš v menu *Hrať*, výberom stanice alebo na webe.
+
+## 🌙 Displej: noc, šetrič, striedanie
+
+- **Nočný režim** (predvolene 22:00–6:30): po 30 s bez dotyku displej stmavne a ukáže veľké hodiny.
+- **Šetrič** (sneh, hviezdy, analógové hodiny; predvolene po 10 min): keď sa rádia dlho nikto nedotkne.
+- Pri stmavenom displeji, nočných hodinách aj šetriči **prvý dotyk len rozsvieti** – nič nezmení.
+- **Striedanie obrazoviek** po nečinnosti (počasie, lietadlá, vesmír, meniny) – web, záložka Vesmír.
+- Jas, nočný režim, šetrič a otočenie displeja – web, záložka Moje stanice.
+
+## 🛰️ Upozornenie na ISS
+
+Keď ho zapneš (web, záložka Vesmír), rádio pred preletom vesmírnej stanice ukáže odpočet, smer a dráhu na oblohe a môže povedať hlášku. Klik alebo otočenie ho zavrie. Keď je rádio vypnuté, upozorní len na displeji; v noci uspané rádio neupozorňuje.
+
+## 📻 Stanice
+
+- **Katalóg:** vyber krajinu alebo hľadaj názov či žáner, ▶ si stanicu vypočuješ v prehliadači, **+ Pridať** ju uloží do rádia.
+- **Moje stanice:** ▶ pri stanici ju pustí v rádiu; *Upraviť poradie* = presúvanie, premenovanie, mazanie.
+- Vlastnú stanicu pridáš adresou streamu (http:// alebo https://). Najistejšie hrajú MP3 a AAC.
+
+## 📶 WiFi, web a aktualizácia
+
+- **Web rádia:** `http://radio.local` alebo IP adresa z obrazovky Práve hrá (mobil aj počítač v tej istej WiFi).
+- **Nová WiFi:** ak sa rádio nepripojí, vytvorí sieť `Radio-Setup` – pripoj sa k nej mobilom, otvorí sa stránka (inak `192.168.4.1`), vyber svoju WiFi a zadaj heslo.
+- **Aktualizácia:** záložka Systém → vyber `firmware.bin` → Nahrať do rádia. Stanice, WiFi a nastavenia ostanú; ak by nová verzia nefungovala, rádio sa vráti na predchádzajúcu.
