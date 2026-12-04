@@ -3,6 +3,16 @@
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
+#ifdef ARDUINO
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+// Výpočet beží na pozadí desiatky sekúnd. Občas treba pustiť k slovu ostatné
+// úlohy (aj IDLE), inak zasiahne watchdog a rádio sa reštartuje (v9: zvuk
+// teraz dekóduje na tom istom jadre).
+static inline void yieldCalc() { vTaskDelay(1); }
+#else
+static inline void yieldCalc() {}
+#endif
 
 namespace {
   const double D2R = M_PI / 180.0;
@@ -139,7 +149,9 @@ int findPasses(elsetrec& rec, double ep, time_t from, int hours, double lat, dou
   time_t end = from + hours * 3600;
   double prev = el(from);
   time_t aos = prev >= 0 ? from : 0;
+  int iter = 0;
   for (time_t t = from + step; t <= end && n < maxN; t += step) {
+    if (++iter % 20 == 0) yieldCalc();
     double e = el(t);
     if (prev < 0 && e >= 0) aos = edge(t - step, t);
     if (prev >= 0 && e < 0 && aos) {
@@ -149,6 +161,7 @@ int findPasses(elsetrec& rec, double ep, time_t from, int hours, double lat, dou
       // maximum (zlatý rez nie je treba – krok 5 s stačí)
       double best = -90;
       for (time_t x = aos; x <= los; x += 5) {
+        if (++iter % 20 == 0) yieldCalc();
         double v = el(x);
         if (v > best) { best = v; p.tmax = x; }
       }
