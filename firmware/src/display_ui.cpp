@@ -221,6 +221,12 @@ namespace {
     shownVol = vol;
     int x = 10, y = H - 34, w = W - 20, h = 14;
     tft.fillRect(0, y - 16, W, 34, C_BG);
+    if (powerOff) {                       // vypnuté: namiesto hlasitosti nápoveda
+      Gfx::printCentered(tft, W / 2, y - 10, 2, C_ACCENT, LcdFont::tr(L("VYPNUTÉ", "VYPNUTO", "OFF")));
+      Gfx::printCentered(tft, W / 2, y + 10, 1, C_DIM,
+                         LcdFont::tr(L("otoč doprava = zapnúť", "otoč doprava = zapnout", "turn right = turn on")));
+      return;
+    }
     tft.setTextSize(1);
     tft.setTextColor(C_DIM, C_BG);
     tft.setCursor(x, y - 12);
@@ -566,7 +572,7 @@ void updateSleep(int minutes) {
 
 void setPowerOff(bool off) {
   powerOff = off;
-  if (view == View::Playing) drawState(lastPlaying);
+  if (view == View::Playing) { drawState(lastPlaying); drawVolume(shownVol); }
 }
 
 // Okno "Vypínam..." s pruhom cez obrazovku Práve hrá (zruší ho prekreslenie obrazovky)

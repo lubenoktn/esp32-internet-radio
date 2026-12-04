@@ -17,10 +17,14 @@ Zvuk ide cez I2S zosilňovač MAX98357A (od verzie 9).
 
 Všetky piny sú v `include/config.h`.
 
+## Novinky vo verzii 11.2
+
+- Po vypnutí sa obrazovky začnú striedať hneď. Na „Práve hrá“ je namiesto hlasitosti nápis **VYPNUTÉ – otoč doprava = zapnúť**.
+
 ## Novinky vo verzii 11.1 – vypnutie rádia
 
 - **Vypnutie gombíkom**: na „Práve hrá“ stiahni hlasitosť na 0 a otoč ešte raz doľava. Objaví sa okno **„Vypínam…“** s pruhom (3 s). Keď medzitým otočíš doprava, rádio hrá ďalej; inak sa vypne.
-- **Vypnuté rádio** nehrá, ale displej ďalej svieti a po 8 s začne striedať obrazovky (počasie, lietadlá, vesmír, meniny podľa nastavenia vo Vesmíre; ak nie je zaškrtnuté nič, striedajú sa všetky). Šetrič sa vtedy nespúšťa, nočný režim funguje ako predtým.
+- **Vypnuté rádio** nehrá, ale displej ďalej svieti a hneď začne striedať obrazovky (počasie, lietadlá, vesmír, meniny podľa nastavenia vo Vesmíre; ak nie je zaškrtnuté nič, striedajú sa všetky). Šetrič sa vtedy nespúšťa, nočný režim funguje ako predtým.
 - **Zapnutie**: otoč gombíkom **doprava** (na Práve hrá alebo na počasí), alebo vyber stanicu, alebo menu → Hrať, alebo na webe ▶ Hrať. Hrá sa s hlasitosťou, akú si mal pred stiahnutím.
 - Položka **Vypnúť** je aj v menu (podržanie gombíka) a na webe (tlačidlo ⏻ Vypnúť).
 - Vypnuté rádio ostane vypnuté aj po výpadku prúdu.

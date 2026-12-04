@@ -668,7 +668,8 @@ static void powerOff() {
   UI::setPowerOff(true);
   scheduleSave();
   showPlayingScreen();
-  lastActivity = millis();                // obrazovky sa začnú striedať o OFF_IDLE_MS
+  lastActivity = millis() - OFF_IDLE_MS;  // obrazovky sa hneď začnú striedať
+  showIdleScreen(false);
   Serial.println("[power] vypnute");
 }
 
