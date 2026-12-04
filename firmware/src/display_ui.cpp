@@ -18,6 +18,7 @@
 #include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
+#include "i18n.h"
 
 namespace {
   // displej s podporou slovenskej diakritiky (lcd_font.h)
@@ -95,7 +96,7 @@ namespace {
       tft.setTextSize(2);
       tft.setTextColor(C_ACCENT);
       tft.setCursor(6, 5);
-      tft.print(LcdFont::tr("RÁDIO"));
+      tft.print(LcdFont::tr(L("RÁDIO", "RÁDIO", "RADIO")));
       return;
     }
     WeatherIcons::draw(tft, wData.code, wData.isDay, 15, 13, 26, 0, C_HEADER);
@@ -152,8 +153,8 @@ namespace {
     uint8_t phases = 1 + (*nm ? 1 : 0) + (h.kind ? 1 : 0);
     if (!force && millis() - infoSince > 5000) { infoPhase++; infoSince = millis(); }
     uint8_t p = infoPhase % phases;
-    if (p == 0) txt = "Stanica " + String(playIdx + 1) + " / " + String(playTotal);
-    else if (p == 1 && *nm) { txt = String("Meniny: ") + nm; col = C_ACCENT; }
+    if (p == 0) txt = String(L("Stanica ", "Stanice ", "Station ")) + String(playIdx + 1) + " / " + String(playTotal);
+    else if (p == 1 && *nm) { txt = String(L("Meniny: ", "Svátek: ", "Name day: ")) + nm; col = C_ACCENT; }
     else { txt = h.shortName; col = h.kind == Namedays::DAY_OFF ? 0xF9A6 : C_ACCENT; }
     txt = fit(txt.c_str(), 17);               // vpravo je dátum (max. 19 znakov)
     String key = txt + String(col);
@@ -222,11 +223,11 @@ namespace {
     tft.setTextSize(1);
     tft.setTextColor(C_DIM, C_BG);
     tft.setCursor(x, y - 12);
-    tft.print(LcdFont::tr("Hlasitosť "));
+    tft.print(LcdFont::tr(L("Hlasitosť ", "Hlasitost ", "Volume ")));
     tft.printf("%2u/%u", vol, VOLUME_MAX);
     if (sleepMin >= 0) {                  // vpravo: odpočet uspávania
       char t[28];
-      snprintf(t, sizeof(t), "Uspávanie %d min", sleepMin);
+      snprintf(t, sizeof(t), L("Uspávanie %d min", "Usínání %d min", "Sleep %d min"), sleepMin);
       const char* lt = LcdFont::tr(t);
       tft.setTextColor(C_ACCENT, C_BG);
       tft.setCursor(W - 10 - (int)strlen(lt) * 6, y - 12);
@@ -286,7 +287,7 @@ namespace {
     tft.setTextSize(1);
     tft.setTextColor(playing ? C_OK : C_DIM, C_BG);
     tft.setCursor(10, y + 4);
-    tft.print(LcdFont::tr(playing ? "> HRÁ" : "|| ZASTAVENÉ"));
+    tft.print(LcdFont::tr(playing ? L("> HRÁ", "> HRAJE", "> PLAYING") : L("|| ZASTAVENÉ", "|| ZASTAVENO", "|| STOPPED")));
     if (address.length()) {             // adresa webovej stránky vpravo
       tft.setTextColor(C_DIM, C_BG);
       tft.setCursor(W - 10 - (int)address.length() * 6, y + 4);
@@ -387,7 +388,7 @@ void showUpdate(const char* line1, const char* line2, int pct) {
     view = View::Other;
     updShown = true;
     tft.fillScreen(C_BG);
-    drawHeader("AKTUALIZÁCIA");
+    drawHeader(L("AKTUALIZÁCIA", "AKTUALIZACE", "UPDATE"));
     updPct = -1;
     updL1 = updL2 = "\x01";
   }
@@ -397,7 +398,7 @@ void showUpdate(const char* line1, const char* line2, int pct) {
     tft.fillRect(0, HEADER_H + 1, W, (pct < 0 ? H : by - 2) - HEADER_H - 1, C_BG);
     if (pct < 0) updPct = -1;            // pruh je zmazaný
     tft.setTextSize(2);
-    tft.setTextColor(pct < 0 && strcmp(line1, "Chyba") == 0 ? 0xF9A6 : C_TEXT);
+    tft.setTextColor(pct < 0 && (strcmp(line1, "Chyba") == 0 || strcmp(line1, "Error") == 0) ? 0xF9A6 : C_TEXT);
     tft.setCursor(10, 56);
     tft.print(fit(line1, (W - 20) / 12));
     tft.setTextColor(pct < 0 ? C_TEXT : C_DIM);
@@ -443,14 +444,14 @@ void showUpdate(const char* line1, const char* line2, int pct) {
   tft.setTextSize(1);
   tft.setTextColor(C_DIM);
   tft.setCursor(10, H - 14);
-  tft.print(LcdFont::tr("Nevypínaj rádio, kým nie je hotovo."));
+  tft.print(LcdFont::tr(L("Nevypínaj rádio, kým nie je hotovo.", "Nevypínej rádio, dokud není hotovo.", "Do not switch off until done.")));
 }
 
 void showMessage(const char* line1, const char* line2) {
   view = View::Other;
   updShown = false;
   tft.fillScreen(C_BG);
-  drawHeader("RÁDIO");
+  drawHeader(L("RÁDIO", "RÁDIO", "RADIO"));
   tft.setTextSize(2);
   tft.setTextColor(C_TEXT);
   tft.setCursor(10, H / 2 - 20);
@@ -463,7 +464,7 @@ void showMessage(const char* line1, const char* line2) {
 void showList(int selected, int playing) {
   view = View::List;
   tft.fillScreen(C_BG);
-  drawHeader("STANICE");
+  drawHeader(L("STANICE", "STANICE", "STATIONS"));
   if (selected < listTop) listTop = selected;
   if (selected >= listTop + rows) listTop = selected - rows + 1;
   int total = Stations::count();
@@ -611,7 +612,7 @@ void setWeather(const Weather::Data& d, const char* placeUtf8) {
 void showWeather() {
   view = View::Weather;
   tft.fillScreen(C_BG);
-  drawHeader("POČASIE");
+  drawHeader(L("POČASIE", "POČASÍ", "WEATHER"));
   String desc = toLcd(Weather::describe(wData.code));
   WeatherScreen::drawStatic(tft, W, HEADER_H, wData, fit(wPlace.c_str(), W / 6 - 2).c_str(),
                             desc.c_str(), C_BG);
@@ -643,7 +644,7 @@ void setAircraft(const Aircraft::Data& d) {
 void showAircraft() {
   view = View::Aircraft;
   tft.fillScreen(C_BG);
-  drawHeader("LIETADLÁ");
+  drawHeader(L("LIETADLÁ", "LETADLA", "AIRCRAFT"));
   airFirst = 0;
   airSel = 0;                           // začni najbližším
   if (aData.count) strlcpy(airSelHex, aData.p[0].hex, sizeof(airSelHex));
@@ -768,19 +769,19 @@ static void alertTop(bool force) {
   char big[16], sub[40];
   uint16_t col = C_ACCENT;
   if (live) {
-    strcpy(big, "TERAZ!");
+    strlcpy(big, L("TERAZ!", "TEĎ!", "NOW!"), sizeof(big));
     col = C_OK;
     if (aView.live)
-      snprintf(sub, sizeof(sub), "pozri na %s %d°", SpaceScreen::compass(aView.look.az),
+      snprintf(sub, sizeof(sub), L("pozri na %s %d°", "podívej se na %s %d°", "look %s %d°"), SpaceScreen::compass(aView.look.az),
                (int)lround(aView.look.el));
-    else strcpy(sub, "práve letí");
+    else strlcpy(sub, L("práve letí", "právě letí", "passing now"), sizeof(sub));
   } else if (left >= 3600) {
     snprintf(big, sizeof(big), "%ld h %02ld", left / 3600, (left % 3600) / 60);
-    strcpy(sub, "do začiatku preletu");
+    strlcpy(sub, L("do začiatku preletu", "do začátku přeletu", "until the pass"), sizeof(sub));
   } else {
     if (left < 0) left = 0;
     snprintf(big, sizeof(big), "%ld:%02ld", left / 60, left % 60);
-    strcpy(sub, "do začiatku preletu");
+    strlcpy(sub, L("do začiatku preletu", "do začátku přeletu", "until the pass"), sizeof(sub));
   }
   String key = String(big) + sub;
   if (!force && key == aKey) return;
@@ -805,7 +806,7 @@ void showIssAlert(const IssCalc::Pass& p) {
     if (!aSky->getBuffer()) { delete aSky; aSky = nullptr; }
   }
   tft.fillScreen(C_BG);
-  drawHeader("ISS PRELET");
+  drawHeader(L("ISS PRELET", "ISS PŘELET", "ISS PASS"));
   paintClock();
   aKey = "";
   alertTop(true);
@@ -822,13 +823,13 @@ void showIssAlert(const IssCalc::Pass& p) {
   };
   char el[12];
   snprintf(el, sizeof(el), "%d°", (int)lroundf(p.maxEl));
-  row("začiatok", p.aos, SpaceScreen::compass(p.azAos), C_OK);
-  row("najvyššie", p.tmax, el, C_TEXT);
-  row("koniec", p.los, SpaceScreen::compass(p.azLos), 0xFB2C);
+  row(L("začiatok", "začátek", "start"), p.aos, SpaceScreen::compass(p.azAos), C_OK);
+  row(L("najvyššie", "nejvýš", "highest"), p.tmax, el, C_TEXT);
+  row(L("koniec", "konec", "end"), p.los, SpaceScreen::compass(p.azLos), 0xFB2C);
   Gfx::printCentered(tft, W / 2, H - 22, 1, p.visible ? C_OK : C_DIM,
-                     LcdFont::tr(p.visible ? "bude dobre vidieť – jasná hviezda"
-                                           : "pravdepodobne nebude vidieť"));
-  Gfx::printCentered(tft, W / 2, H - 10, 1, C_DIM, LcdFont::tr("klik = zavrieť"));
+                     LcdFont::tr(p.visible ? L("bude dobre vidieť – jasná hviezda", "bude dobře vidět – jasná hvězda", "well visible – a bright star")
+                                           : L("pravdepodobne nebude vidieť", "pravděpodobně nebude vidět", "probably not visible")));
+  Gfx::printCentered(tft, W / 2, H - 10, 1, C_DIM, LcdFont::tr(L("klik = zavrieť", "klik = zavřít", "click = close")));
   aShownMs = millis();
   aLastSky = aLastBlink = 0;
   aBlink = false;
@@ -921,7 +922,7 @@ static void drawIssText(bool force) {
 void showSpace() {
   view = View::Space;
   tft.fillScreen(C_BG);
-  drawHeader("VESMÍR");
+  drawHeader(L("VESMÍR", "VESMÍR", "SPACE"));
   sPassSel = 0;
   buildSky(true);
   SpaceScreen::drawStatic(tft, W, HEADER_H, sView, C_BG);
@@ -981,7 +982,7 @@ static void drawCalendarBody() {
     tft.setTextSize(2);
     tft.setTextColor(C_TEXT);
     tft.setCursor(10, H / 2 - 10);
-    tft.print(toLcd("Čakám na čas..."));
+    tft.print(toLcd(L("Čakám na čas...", "Čekám na čas...", "Waiting for time...")));
     return;
   }
   CalendarScreen::drawStatic(tft, W, H, HEADER_H, calY, calM, calD, calOffset, C_BG);
@@ -993,7 +994,7 @@ void showCalendar() {
   view = View::Calendar;
   calOffset = 0;
   tft.fillScreen(C_BG);
-  drawHeader("MENINY");
+  drawHeader(Namedays::calendar() == Namedays::CAL_CZ ? L("MENINY", "SVÁTKY", "NAME DAYS") : L("MENINY", "JMENINY", "NAME DAYS"));
   paintClock();
   drawCalendarBody();
 }

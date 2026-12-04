@@ -3,6 +3,7 @@
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
+#include "i18n.h"
 
 namespace {
   const float    D2R      = 0.01745329252f;
@@ -30,7 +31,7 @@ namespace {
   }
 
   void altText(const Aircraft::Plane& p, char* b, size_t n) {
-    if (p.ground)       snprintf(b, n, "na zemi");
+    if (p.ground)       snprintf(b, n, "%s", L("na zemi", "na zemi", "on ground"));
     else if (!p.hasAlt) snprintf(b, n, "? m");
     else                snprintf(b, n, "%ld m", (long)(lroundf(p.altFt * 0.3048f / 10) * 10));
   }
@@ -86,11 +87,7 @@ void position(const Plane& p, uint32_t now, float& x, float& y) {
   y += cosf(p.track * D2R) * km;
 }
 
-const char* compass(int deg) {
-  static const char* n[] = { "S", "SV", "V", "JV", "J", "JZ", "Z", "SZ" };
-  deg = ((deg % 360) + 360) % 360;
-  return n[((deg + 22) / 45) % 8];
-}
+const char* compass(int deg) { return I18n::compass(deg); }
 }
 
 namespace AircraftScreen {
@@ -119,7 +116,7 @@ void drawRadar(Adafruit_GFX& s, const Aircraft::Data& d, int sel, uint32_t now,
   s.drawCircle(c, c, R / 2, ringDim);
   dottedH(s, c - R, c + R, c, ringDim);
   dottedV(s, c, c - R, c + R, ringDim);
-  printAt(s, c - 2, c - R + 4, 1, rgb(0, 170, 60), "S");   // sever
+  printAt(s, c - 2, c - R + 4, 1, rgb(0, 170, 60), I18n::compass(0));   // sever
 
   char b[12];
   snprintf(b, sizeof(b), "%ukm", (unsigned)radiusKm);
@@ -160,13 +157,13 @@ void drawList(Adafruit_GFX& g, int W, int top, const Aircraft::Data& d, int sel,
   g.fillRect(x0, y0, w, RADAR, bg);
 
   if (!d.valid || d.count == 0) {
-    const char* l1 = "Načítavam";
-    const char* l2 = "lietadlá...";
-    if (d.valid)      { l1 = "Žiadne";  l2 = "lietadlá"; }
-    else if (d.error) { l1 = "Server";  l2 = "nedostupný"; }
+    const char* l1 = L("Načítavam", "Načítám", "Loading");
+    const char* l2 = L("lietadlá...", "letadla...", "aircraft...");
+    if (d.valid)      { l1 = L("Žiadne", "Žádná", "No");  l2 = L("lietadlá", "letadla", "aircraft"); }
+    else if (d.error) { l1 = "Server";  l2 = L("nedostupný", "nedostupný", "unavailable"); }
     printAt(g, x0 + 4, y0 + 44, 2, d.error && !d.valid ? C_ACCENT : C_TEXT, LcdFont::tr(l1));
     printAt(g, x0 + 4, y0 + 64, 1, C_DIM, LcdFont::tr(l2));
-    if (d.error && !d.valid) printAt(g, x0 + 4, y0 + 76, 1, C_DIM, LcdFont::tr("skúsim znova"));
+    if (d.error && !d.valid) printAt(g, x0 + 4, y0 + 76, 1, C_DIM, LcdFont::tr(L("skúsim znova", "zkusím znovu", "will retry")));
     return;
   }
 
@@ -209,10 +206,10 @@ void drawDetail(Adafruit_GFX& g, int W, int H, int top, const Aircraft::Data& d,
   char b[48];
 
   if (!d.valid || d.count == 0 || sel < 0 || sel >= d.count) {
-    snprintf(b, sizeof(b), "Okruh %u km okolo:", (unsigned)radiusKm);
-    printAt(g, 8, y0 + 10, 1, C_DIM, b);
+    snprintf(b, sizeof(b), L("Okruh %u km okolo:", "Okruh %u km kolem:", "Within %u km of:"), (unsigned)radiusKm);
+    printAt(g, 8, y0 + 10, 1, C_DIM, LcdFont::tr(b));
     printAt(g, 8, y0 + 24, 2, C_TEXT, place);
-    printAt(g, 8, y0 + 52, 1, C_DIM, "Zdroj: adsb.lol (ADS-B)");
+    printAt(g, 8, y0 + 52, 1, C_DIM, L("Zdroj: adsb.lol (ADS-B)", "Zdroj: adsb.lol (ADS-B)", "Source: adsb.lol (ADS-B)"));
     return;
   }
 
@@ -236,17 +233,17 @@ void drawDetail(Adafruit_GFX& g, int W, int H, int top, const Aircraft::Data& d,
   printAt(g, W - 8 - (int)strlen(b) * 12, y0 + 29, 2, C_TEXT, b);
 
   if (p.hasTrack)
-    snprintf(b, sizeof(b), "Kurz %d %-2s   %d km %s od teba", (int)lroundf(p.track) % 360,
+    snprintf(b, sizeof(b), L("Kurz %d %-2s   %d km %s od teba", "Kurz %d %-2s   %d km %s od tebe", "Hdg %d %-2s   %d km %s of you"), (int)lroundf(p.track) % 360,
              Aircraft::compass((int)lroundf(p.track)), (int)lroundf(p.dist),
              Aircraft::compass(p.bearing));
   else
-    snprintf(b, sizeof(b), "%d km %s od teba", (int)lroundf(p.dist), Aircraft::compass(p.bearing));
+    snprintf(b, sizeof(b), L("%d km %s od teba", "%d km %s od tebe", "%d km %s of you"), (int)lroundf(p.dist), Aircraft::compass(p.bearing));
   printAt(g, 8, y0 + 51, 1, C_DIM, b);
 
   if (d.total > d.count)
-    snprintf(b, sizeof(b), "%d. z %d najbližších (spolu %d)", sel + 1, d.count, d.total);
+    snprintf(b, sizeof(b), L("%d. z %d najbližších (spolu %d)", "%d. z %d nejbližších (celkem %d)", "%d of %d nearest (total %d)"), sel + 1, d.count, d.total);
   else
-    snprintf(b, sizeof(b), "%d. z %d lietadiel do %u km", sel + 1, d.count, (unsigned)d.radiusKm);
+    snprintf(b, sizeof(b), L("%d. z %d lietadiel do %u km", "%d. z %d letadel do %u km", "%d of %d aircraft within %u km"), sel + 1, d.count, (unsigned)d.radiusKm);
   printAt(g, 8, y0 + 63, 1, C_DIM, LcdFont::tr(b));
 }
 

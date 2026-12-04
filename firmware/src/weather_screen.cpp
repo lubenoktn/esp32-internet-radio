@@ -4,6 +4,7 @@
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
+#include "i18n.h"
 
 namespace {
   const uint16_t C_TEXT   = 0xFFFF;
@@ -93,9 +94,9 @@ void drawStatic(Adafruit_GFX& g, int W, int top, const Weather::Data& d,
   const int rw = W - rx - 4;
 
   if (!d.valid) {
-    printAt(g, rx, top + 50, 2, C_TEXT, LcdFont::tr("Načítavam"));
-    printAt(g, rx, top + 72, 2, C_TEXT, LcdFont::tr("počasie"));
-    printAt(g, rx, top + 100, 1, C_DIM, LcdFont::tr("(potrebná WiFi)"));
+    printAt(g, rx, top + 50, 2, C_TEXT, LcdFont::tr(L("Načítavam", "Načítám", "Loading")));
+    printAt(g, rx, top + 72, 2, C_TEXT, LcdFont::tr(L("počasie", "počasí", "weather")));
+    printAt(g, rx, top + 100, 1, C_DIM, LcdFont::tr(L("(potrebná WiFi)", "(potřebná WiFi)", "(needs WiFi)")));
     return;
   }
 
@@ -118,29 +119,27 @@ void drawStatic(Adafruit_GFX& g, int W, int top, const Weather::Data& d,
   const int dy = top + ICON_H + 22;
   const int col = W / 3;
   char b[16];
-  printCentered(g, col / 2, dy, 1, C_DIM, "Pocitovo");
+  printCentered(g, col / 2, dy, 1, C_DIM, L("Pocitovo", "Pocitově", "Feels like"));
   int fw = printTemp(g, 0, 0, 2, roundT(d.feels), C_TEXT, false);
   printTemp(g, col / 2 - fw / 2, dy + 11, 2, roundT(d.feels), C_TEXT);
 
-  printCentered(g, col + col / 2, dy, 1, C_DIM, "Vietor km/h");
+  printCentered(g, col + col / 2, dy, 1, C_DIM, L("Vietor km/h", "Vítr km/h", "Wind km/h"));
   snprintf(b, sizeof(b), "%d", roundT(d.wind));
   printCentered(g, col + col / 2, dy + 11, 2, C_TEXT, b);
 
-  printCentered(g, 2 * col + col / 2, dy, 1, C_DIM, LcdFont::tr("Vlhkosť"));
+  printCentered(g, 2 * col + col / 2, dy, 1, C_DIM, LcdFont::tr(L("Vlhkosť", "Vlhkost", "Humidity")));
   snprintf(b, sizeof(b), "%d%%", d.humidity);
   printCentered(g, 2 * col + col / 2, dy + 11, 2, C_TEXT, b);
 
   // Predpoveď na 3 dni
   const int fy = dy + 32;
   g.drawFastHLine(8, fy, W - 16, C_LINE);
-  static const char* names[] = { "Nedeľa", "Pondelok", "Utorok", "Streda",
-                                 "Štvrtok", "Piatok", "Sobota" };
   for (int i = 0; i < 3 && i < d.days; i++) {
     const Weather::Day& day = d.day[i];
     int x = i * col;
-    const char* nm = i == 0 ? "Dnes" : i == 1 ? "Zajtra" : nullptr;
+    const char* nm = i == 0 ? L("Dnes", "Dnes", "Today") : i == 1 ? LcdFont::tr(L("Zajtra", "Zítra", "Tomorrow")) : nullptr;
     int wd = weekday(day.date);
-    if (!nm) nm = wd >= 0 ? LcdFont::tr(names[wd]) : "?";
+    if (!nm) nm = wd >= 0 ? LcdFont::tr(I18n::dayName(wd)) : "?";
     printCentered(g, x + col / 2, fy + 5, 1, i == 0 ? C_ACCENT : C_DIM, nm);
 
     WeatherIcons::draw(g, day.code, true, x + 20, fy + 32, 34, 0, bg);

@@ -46,6 +46,7 @@ namespace WebUI {
     void (*setDisplay)(const Display& d); // uložiť nastavenia displeja
     void (*displayShow)(uint8_t what);    // ukáž šetrič 1..3, 9 = nočné hodiny
     bool (*night)();                      // práve je noc (nočný režim)
+    void (*langChanged)();                // zmenený jazyk / kalendár – prekresliť displej (v11)
   };
   void begin(const Callbacks& cb);
   void loop();

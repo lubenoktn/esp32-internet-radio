@@ -1,7 +1,7 @@
 // Vygenerované – oficiálny slovenský menný kalendár (Kalendárová komisia MK SR)
 // Index = deň v (prestupnom) roku 0..365. Prázdny reťazec = bez mena (sviatok).
 #pragma once
-static const char* const kNames[366] = {
+static const char* const kNamesSk[366] = {
   "",  // 1.1.
   "Alexandra, Sandra, Karina",  // 2.1.
   "Daniela",  // 3.1.

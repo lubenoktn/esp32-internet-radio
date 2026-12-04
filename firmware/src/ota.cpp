@@ -11,6 +11,7 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_system.h>
+#include "i18n.h"
 
 #ifndef CONFIG_IDF_FIRMWARE_CHIP_ID
 #define CONFIG_IDF_FIRMWARE_CHIP_ID 0x0009      // ESP32-S3
@@ -44,30 +45,30 @@ namespace {
 
   const char* errText(uint8_t e) {
     switch (e) {
-      case UPDATE_ERROR_WRITE:        return "Zápis do flash zlyhal.";
-      case UPDATE_ERROR_ERASE:        return "Mazanie flash zlyhalo.";
-      case UPDATE_ERROR_READ:         return "Kontrola zapísaného programu zlyhala.";
+      case UPDATE_ERROR_WRITE:        return L("Zápis do flash zlyhal.", "Zápis do flash selhal.", "Flash write failed.");
+      case UPDATE_ERROR_ERASE:        return L("Mazanie flash zlyhalo.", "Mazání flash selhalo.", "Flash erase failed.");
+      case UPDATE_ERROR_READ:         return L("Kontrola zapísaného programu zlyhala.", "Kontrola zapsaného programu selhala.", "Verification of the written program failed.");
       case UPDATE_ERROR_SPACE:
-      case UPDATE_ERROR_SIZE:         return "Súbor je väčší ako miesto na program.";
-      case UPDATE_ERROR_STREAM:       return "Prenos sa prerušil.";
-      case UPDATE_ERROR_MD5:          return "Kontrolný súčet nesedí.";
-      case UPDATE_ERROR_MAGIC_BYTE:   return "Toto nie je firmvér pre ESP32.";
-      case UPDATE_ERROR_ACTIVATE:     return "Súbor je poškodený (kontrola SHA-256 neprešla).";
-      case UPDATE_ERROR_NO_PARTITION: return "Chýba druhá pozícia na program (rozdelenie flash).";
-      case UPDATE_ERROR_ABORT:        return "Aktualizácia zrušená.";
-      default:                        return "Neznáma chyba.";
+      case UPDATE_ERROR_SIZE:         return L("Súbor je väčší ako miesto na program.", "Soubor je větší než místo pro program.", "The file is larger than the program slot.");
+      case UPDATE_ERROR_STREAM:       return L("Prenos sa prerušil.", "Přenos se přerušil.", "The transfer was interrupted.");
+      case UPDATE_ERROR_MD5:          return L("Kontrolný súčet nesedí.", "Kontrolní součet nesedí.", "Checksum mismatch.");
+      case UPDATE_ERROR_MAGIC_BYTE:   return L("Toto nie je firmvér pre ESP32.", "Toto není firmware pro ESP32.", "This is not ESP32 firmware.");
+      case UPDATE_ERROR_ACTIVATE:     return L("Súbor je poškodený (kontrola SHA-256 neprešla).", "Soubor je poškozený (kontrola SHA-256 neprošla).", "The file is corrupted (SHA-256 check failed).");
+      case UPDATE_ERROR_NO_PARTITION: return L("Chýba druhá pozícia na program (rozdelenie flash).", "Chybí druhá pozice pro program (rozdělení flash).", "Second program slot missing (flash partitions).");
+      case UPDATE_ERROR_ABORT:        return L("Aktualizácia zrušená.", "Aktualizace zrušena.", "Update cancelled.");
+      default:                        return L("Neznáma chyba.", "Neznámá chyba.", "Unknown error.");
     }
   }
 
   // Kontrola začiatku súboru (hlavička programu ESP-IDF)
   const char* checkHeader(const uint8_t* b, size_t n) {
-    if (n < 40)        return "Súbor je príliš malý.";
-    if (b[0] != 0xE9)  return "Toto nie je firmvér pre ESP32 – vyber firmware.bin.";
+    if (n < 40)        return L("Súbor je príliš malý.", "Soubor je příliš malý.", "The file is too small.");
+    if (b[0] != 0xE9)  return L("Toto nie je firmvér pre ESP32 – vyber firmware.bin.", "Toto není firmware pro ESP32 – vyber firmware.bin.", "This is not ESP32 firmware – choose firmware.bin.");
     uint16_t chip = b[12] | (b[13] << 8);
-    if (chip != CONFIG_IDF_FIRMWARE_CHIP_ID) return "Firmvér je pre iný čip (nie ESP32-S3).";
+    if (chip != CONFIG_IDF_FIRMWARE_CHIP_ID) return L("Firmvér je pre iný čip (nie ESP32-S3).", "Firmware je pro jiný čip (ne ESP32-S3).", "Firmware is for another chip (not ESP32-S3).");
     // za hlavičkou (24 B) a hlavičkou segmentu (8 B) je popis programu
     if (!(b[32] == 0x32 && b[33] == 0x54 && b[34] == 0xCD && b[35] == 0xAB))
-      return "Toto je bootloader alebo iný súbor, nie program – vyber firmware.bin.";
+      return L("Toto je bootloader alebo iný súbor, nie program – vyber firmware.bin.", "Toto je bootloader nebo jiný soubor, ne program – vyber firmware.bin.", "This is a bootloader or other file, not the program – choose firmware.bin.");
     return nullptr;
   }
 
@@ -76,7 +77,7 @@ namespace {
     afterAt = rebootAt = 0;
     lastPct = -1;
     if (hooks.before) hooks.before();
-    UI::showUpdate("Nahrávam firmvér", how, 0);
+    UI::showUpdate(L("Nahrávam firmvér", "Nahrávám firmware", "Uploading firmware"), how, 0);
     Serial.printf("[ota] zaciatok (%s)\n", how);
   }
 
@@ -85,7 +86,7 @@ namespace {
     int pct = (int)((uint64_t)done * 100 / total);
     if (pct == lastPct) return;
     lastPct = pct;
-    UI::showUpdate("Nahrávam firmvér", how, pct);
+    UI::showUpdate(L("Nahrávam firmvér", "Nahrávám firmware", "Uploading firmware"), how, pct);
     if (pct % 10 == 0) Serial.printf("[ota] %d %%\n", pct);
   }
 
@@ -93,7 +94,7 @@ namespace {
     if (Update.isRunning()) Update.abort();
     busyFlag = true;                    // do obnovenia obrazovky nič iné nekresli
     Serial.printf("[ota] CHYBA: %s\n", msg);
-    UI::showUpdate("Chyba", msg, -1);
+    UI::showUpdate(L("Chyba", "Chyba", "Error"), msg, -1);
     afterAt = millis() + 5000;          // správa ostane 5 s
   }
 
@@ -114,7 +115,7 @@ namespace {
     const size_t K = sizeof(key) - 1, CH = 4096, OV = 32;
     uint8_t* buf = (uint8_t*)malloc(CH + OV);
     if (!buf) return "?";
-    String found = "starší (bez označenia verzie)";
+    String found = L("starší (bez označenia verzie)", "starší (bez označení verze)", "older (no version tag)");
     size_t limit = min((size_t)p->size, (size_t)3 * 1024 * 1024);
     for (size_t off = 0; off < limit; off += CH) {
       size_t n = min(CH + OV, limit - off);
@@ -170,11 +171,11 @@ namespace {
         upStarted = true;
         upHeaderOk = false;
         upExpected = srv->hasArg("size") ? (size_t)srv->arg("size").toInt() : 0;
-        if (busyFlag) { upErr = "Už prebieha iná aktualizácia."; break; }
+        if (busyFlag) { upErr = L("Už prebieha iná aktualizácia.", "Už probíhá jiná aktualizace.", "Another update is already running."); break; }
         const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
         if (!next) { upErr = errText(UPDATE_ERROR_NO_PARTITION); break; }
         if (upExpected > next->size) { upErr = errText(UPDATE_ERROR_SIZE); break; }
-        startUi("cez web");
+        startUi(L("cez web", "přes web", "via web"));
         if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
           upErr = errText(Update.getError());
           failUi(upErr.c_str());
@@ -194,13 +195,13 @@ namespace {
           break;
         }
         progressUi(u.totalSize, upExpected ? upExpected : (size_t)srv->clientContentLength(),
-                   "cez web");
+                   L("cez web", "přes web", "via web"));
         break;
       case UPLOAD_FILE_END:
         if (upErr.length()) break;
-        if (!upHeaderOk) { upErr = "Súbor je prázdny."; failUi(upErr.c_str()); break; }
+        if (!upHeaderOk) { upErr = L("Súbor je prázdny.", "Soubor je prázdný.", "The file is empty."); failUi(upErr.c_str()); break; }
         if (upExpected && u.totalSize != upExpected) {
-          upErr = "Súbor neprišiel celý – skús to znova.";
+          upErr = L("Súbor neprišiel celý – skús to znova.", "Soubor nepřišel celý – zkus to znovu.", "The file did not arrive complete – try again.");
           failUi(upErr.c_str());
           break;
         }
@@ -210,18 +211,18 @@ namespace {
           break;
         }
         markPending();
-        UI::showUpdate("Hotovo!", "Reštartujem…", 100);
+        UI::showUpdate(L("Hotovo!", "Hotovo!", "Done!"), L("Reštartujem…", "Restartuji…", "Restarting…"), 100);
         break;
       case UPLOAD_FILE_ABORTED:
         if (upErr.length()) break;
-        upErr = "Prenos sa prerušil – skús to znova.";
+        upErr = L("Prenos sa prerušil – skús to znova.", "Přenos se přerušil – zkus to znovu.", "The transfer was interrupted – try again.");
         if (busyFlag) failUi(upErr.c_str());
         break;
     }
   }
 
   void onUploadDone() {
-    if (!upStarted) upErr = "Nebol vybraný žiadny súbor.";
+    if (!upStarted) upErr = L("Nebol vybraný žiadny súbor.", "Nebyl vybrán žádný soubor.", "No file selected.");
     upStarted = false;
     if (upErr.length()) {
       srv->send(400, "text/plain; charset=utf-8", upErr);
@@ -233,26 +234,28 @@ namespace {
   }
 
   void onRollback() {
-    if (busyFlag) { srv->send(409, "text/plain; charset=utf-8", "Práve prebieha aktualizácia."); return; }
+    if (busyFlag) { srv->send(409, "text/plain; charset=utf-8", L("Práve prebieha aktualizácia.", "Právě probíhá aktualizace.", "An update is in progress.")); return; }
     if (!Update.canRollBack() || !Update.rollBack()) {
-      srv->send(400, "text/plain; charset=utf-8", "V druhej pozícii nie je použiteľný program.");
+      srv->send(400, "text/plain; charset=utf-8", L("V druhej pozícii nie je použiteľný program.", "Ve druhé pozici není použitelný program.", "No usable program in the second slot."));
       return;
     }
     prefs.putBool("pending", false);
-    prefs.putString("note", "Prepnuté späť na predchádzajúcu verziu (z verzie " FW_VERSION ").");
+    prefs.putString("note", L("Prepnuté späť na predchádzajúcu verziu (z verzie " FW_VERSION ").",
+                              "Přepnuto zpět na předchozí verzi (z verze " FW_VERSION ").",
+                              "Switched back to the previous version (from " FW_VERSION ")."));
     busyFlag = true;
     if (hooks.before) hooks.before();
-    UI::showUpdate("Predchádzajúca", "verzia – reštart…", -1);
+    UI::showUpdate(L("Predchádzajúca", "Předchozí", "Previous"), L("verzia – reštart…", "verze – restart…", "version – restart…"), -1);
     srv->sendHeader("Connection", "close");
     srv->send(200, "application/json", "{\"ok\":true}");
     rebootAt = millis() + 1500;
   }
 
   void onRestart() {
-    if (busyFlag) { srv->send(409, "text/plain; charset=utf-8", "Práve prebieha aktualizácia."); return; }
+    if (busyFlag) { srv->send(409, "text/plain; charset=utf-8", L("Práve prebieha aktualizácia.", "Právě probíhá aktualizace.", "An update is in progress.")); return; }
     busyFlag = true;
     if (hooks.before) hooks.before();
-    UI::showUpdate("Reštart", "o chvíľu som späť", -1);
+    UI::showUpdate(L("Reštart", "Restart", "Restart"), L("o chvíľu som späť", "za chvíli jsem zpět", "back in a moment"), -1);
     srv->sendHeader("Connection", "close");
     srv->send(200, "application/json", "{\"ok\":true}");
     rebootAt = millis() + 1000;
@@ -280,8 +283,12 @@ void bootCheck() {
     prefs.putBool("pending", false);
     prefs.putUChar("crashes", 0);
     if (Update.rollBack()) {
-      prefs.putString("note", "Verzia " FW_VERSION " sa opakovane zrútila – rádio sa vrátilo "
-                              "k predchádzajúcej verzii.");
+      prefs.putString("note", L("Verzia " FW_VERSION " sa opakovane zrútila – rádio sa vrátilo "
+                                "k predchádzajúcej verzii.",
+                                "Verze " FW_VERSION " opakovaně spadla – rádio se vrátilo "
+                                "k předchozí verzi.",
+                                "Version " FW_VERSION " crashed repeatedly – the radio returned "
+                                "to the previous version."));
       Serial.println("[ota] vraciam predchadzajucu verziu");
       delay(200);
       ESP.restart();
@@ -305,18 +312,18 @@ void begin(const Hooks& h) {
   ArduinoOTA.setMdnsEnabled(false);          // mDNS už spustila webová stránka
   if (OTA_PASSWORD[0]) ArduinoOTA.setPassword(OTA_PASSWORD);
   ArduinoOTA.onStart([] {
-    startUi(ArduinoOTA.getCommand() == U_FLASH ? "z počítača" : "súbory z PC");
+    startUi(ArduinoOTA.getCommand() == U_FLASH ? L("z počítača", "z počítače", "from PC") : L("súbory z PC", "soubory z PC", "files from PC"));
   });
   ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
-    progressUi(done, total, ArduinoOTA.getCommand() == U_FLASH ? "z počítača" : "súbory z PC");
+    progressUi(done, total, ArduinoOTA.getCommand() == U_FLASH ? L("z počítača", "z počítače", "from PC") : L("súbory z PC", "soubory z PC", "files from PC"));
   });
   ArduinoOTA.onEnd([] {
     if (ArduinoOTA.getCommand() == U_FLASH) markPending();
-    UI::showUpdate("Hotovo!", "Reštartujem…", 100);
+    UI::showUpdate(L("Hotovo!", "Hotovo!", "Done!"), L("Reštartujem…", "Restartuji…", "Restarting…"), 100);
   });
   ArduinoOTA.onError([](ota_error_t e) {
-    failUi(e == OTA_AUTH_ERROR ? "Nesprávne heslo." :
-           e == OTA_END_ERROR  ? "Súbor je poškodený." : "Prenos sa prerušil.");
+    failUi(e == OTA_AUTH_ERROR ? L("Nesprávne heslo.", "Nesprávné heslo.", "Wrong password.") :
+           e == OTA_END_ERROR  ? L("Súbor je poškodený.", "Soubor je poškozený.", "The file is corrupted.") : L("Prenos sa prerušil.", "Přenos se přerušil.", "The transfer was interrupted."));
   });
   ArduinoOTA.begin();
   MDNS.enableArduino(OTA_PORT, OTA_PASSWORD[0] != 0);
@@ -344,8 +351,10 @@ void loop() {
     prefs.putBool("pending", false);
     prefs.putUChar("crashes", 0);
     String from = prefs.getString("from", "");
-    note = "Aktualizácia " + (from.length() ? "z verzie " + from + " " : String()) +
-           "na verziu " FW_VERSION " prebehla v poriadku.";
+    note = String(L("Aktualizácia ", "Aktualizace ", "Update ")) +
+           (from.length() ? String(L("z verzie ", "z verze ", "from ")) + from + " " : String()) +
+           L("na verziu " FW_VERSION " prebehla v poriadku.", "na verzi " FW_VERSION " proběhla v pořádku.",
+             "to version " FW_VERSION " completed OK.");
     prefs.putString("note", note);
     otherScanned = false;
     Serial.println("[ota] nova verzia potvrdena");

@@ -2,13 +2,14 @@
 #include "config.h"
 #include <WiFi.h>
 #include <WiFiManager.h>
+#include "i18n.h"
 
 namespace {
   WiFiManager wm;
   WifiSetup::StatusFn statusFn = nullptr;
 
   void onPortal(WiFiManager*) {
-    if (statusFn) statusFn("Nastav WiFi: pripoj sa", "k sieti " WIFI_AP_NAME);
+    if (statusFn) statusFn(L("Nastav WiFi: pripoj sa", "Nastav WiFi: připoj se", "Set up WiFi: join"), (String(L("k sieti ", "k síti ", "network ")) + WIFI_AP_NAME).c_str());
   }
 }
 
@@ -24,10 +25,10 @@ bool begin(StatusFn status) {
   wm.setAPCallback(onPortal);
   wm.setTitle("Internetove radio");
 
-  if (statusFn) statusFn("Pripájam WiFi...", "");
+  if (statusFn) statusFn(L("Pripájam WiFi...", "Připojuji WiFi...", "Connecting WiFi..."), "");
   const char* pass = (WIFI_AP_PASSWORD[0] ? WIFI_AP_PASSWORD : nullptr);
   bool ok = wm.autoConnect(WIFI_AP_NAME, pass);
-  if (ok && statusFn) statusFn("WiFi pripojená", WiFi.localIP().toString().c_str());
+  if (ok && statusFn) statusFn(L("WiFi pripojená", "WiFi připojena", "WiFi connected"), WiFi.localIP().toString().c_str());
   return ok;
 }
 

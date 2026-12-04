@@ -5,6 +5,7 @@
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
+#include "i18n.h"
 
 namespace {
   SemaphoreHandle_t mtx;
@@ -155,26 +156,26 @@ String place() {
 
 const char* describe(int c) {
   switch (c) {
-    case 0:  return "Jasno";
-    case 1:  return "Prevažne jasno";
-    case 2:  return "Polojasno";
-    case 3:  return "Zamračené";
-    case 45: case 48: return "Hmla";
-    case 51: case 53: case 55: return "Mrholenie";
-    case 56: case 57: return "Mrznúce mrholenie";
-    case 61: return "Slabý dážď";
-    case 63: return "Dážď";
-    case 65: return "Silný dážď";
-    case 66: case 67: return "Mrznúci dážď";
-    case 71: return "Slabé sneženie";
-    case 73: return "Sneženie";
-    case 75: return "Husté sneženie";
-    case 77: return "Snehové zrná";
-    case 80: case 81: return "Prehánky";
-    case 82: return "Silné prehánky";
-    case 85: case 86: return "Snehové prehánky";
-    case 95: return "Búrka";
-    case 96: case 99: return "Búrka s krúpami";
+    case 0:  return L("Jasno", "Jasno", "Clear sky");
+    case 1:  return L("Prevažne jasno", "Skoro jasno", "Mainly clear");
+    case 2:  return L("Polojasno", "Polojasno", "Partly cloudy");
+    case 3:  return L("Zamračené", "Zataženo", "Overcast");
+    case 45: case 48: return L("Hmla", "Mlha", "Fog");
+    case 51: case 53: case 55: return L("Mrholenie", "Mrholení", "Drizzle");
+    case 56: case 57: return L("Mrznúce mrholenie", "Mrznoucí mrholení", "Freezing drizzle");
+    case 61: return L("Slabý dážď", "Slabý déšť", "Light rain");
+    case 63: return L("Dážď", "Déšť", "Rain");
+    case 65: return L("Silný dážď", "Silný déšť", "Heavy rain");
+    case 66: case 67: return L("Mrznúci dážď", "Mrznoucí déšť", "Freezing rain");
+    case 71: return L("Slabé sneženie", "Slabé sněžení", "Light snow");
+    case 73: return L("Sneženie", "Sněžení", "Snow");
+    case 75: return L("Husté sneženie", "Husté sněžení", "Heavy snow");
+    case 77: return L("Snehové zrná", "Sněhová zrna", "Snow grains");
+    case 80: case 81: return L("Prehánky", "Přeháňky", "Showers");
+    case 82: return L("Silné prehánky", "Silné přeháňky", "Heavy showers");
+    case 85: case 86: return L("Snehové prehánky", "Sněhové přeháňky", "Snow showers");
+    case 95: return L("Búrka", "Bouřka", "Thunderstorm");
+    case 96: case 99: return L("Búrka s krúpami", "Bouřka s kroupami", "Storm with hail");
     default: return "?";
   }
 }

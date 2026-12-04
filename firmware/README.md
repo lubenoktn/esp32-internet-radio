@@ -17,6 +17,16 @@ Zvuk ide cez I2S zosilňovač MAX98357A (od verzie 9).
 
 Všetky piny sú v `include/config.h`.
 
+## Novinky vo verzii 11 – jazyky SK / CZ / EN a český kalendár
+
+- **Jazyk rozhrania**: slovenčina, čeština alebo angličtina. Platí pre displej, webovú stránku aj hlasovú hlášku o prelete ISS (Google TTS hovorí v zvolenom jazyku). Prepína sa na webe vpravo hore (SK / CZ / EN) alebo v záložke **Systém → Jazyk a kalendár**. Displej sa prekreslí hneď.
+- **Kalendár menín a sviatkov**: slovenský (meniny + sviatky SR) alebo český (jmeniny + svátky ČR: 28. 9., 6. 7., 17. 11. … sú voľno). Nastavuje sa **nezávisle od jazyka** – napr. anglické rozhranie s českým kalendárom. Prepínač je aj priamo v záložke Vesmír pri meninách.
+- Pri anglickom jazyku sa mená z kalendára ukazujú, ako sú (anglický kalendár menín neexistuje); názvy sviatkov, dni a mesiace sú po anglicky.
+- Displej už vie aj české znaky (ř, ů, ě, Ř, Ů…).
+- Vlastný text hlášky ISS je jeden pre všetky jazyky – ak ho máš vyplnený a prepneš jazyk, prepíš ho (alebo nechaj prázdny, potom sa použije predvolený text v zvolenom jazyku).
+- Nastavenie sa uloží v rádiu (NVS `radio` / `lang`, `cal`), po aktualizácii firmvéru ostáva slovenčina a slovenský kalendár, kým to nezmeníš.
+- Český zoznam mien: balík [namedays-cs](https://www.npmjs.com/package/namedays-cs) (MIT), vygenerovaný do `src/calendar_data_cz.h` nástrojom `tools/genmeniny.py`.
+
 ## Novinky vo verzii 9 – zvuk
 
 - Rádio **naozaj hrá** cez MAX98357A. Knižnica [ESP32-audioI2S](https://github.com/schreibfaul1/ESP32-audioI2S) 4.0.1: MP3, AAC/AAC+, **HLS (.m3u8)**, FLAC, Opus, Vorbis, playlisty .m3u/.pls/.asx, http aj https.
@@ -262,10 +272,10 @@ src/audio_player.*    prehrávač – ESP32-audioI2S cez I2S (MAX98357A), vlastn
 
 ## Meniny a sviatky (od verzie 6)
 
-- Kalendár je **oficiálny slovenský menný kalendár** (Kalendárová komisia MK SR) uložený v rádiu, internet netreba.
+- Kalendár je **oficiálny slovenský menný kalendár** (Kalendárová komisia MK SR) alebo od verzie 11 **český kalendář jmen** so svátky ČR – prepína sa na webe. Všetko je uložené v rádiu, internet netreba.
 - Na „Práve hrá“ sa vľavo hore každých 5 s strieda: číslo stanice → **Meniny: …** → názov sviatku (ak je).
 - **Obrazovka Meniny** (dvojklik z obrazovky Vesmír): list kalendára s dnešným dátumom, kto má meniny, sviatok, mená na ďalších 6 dní a koľko dní zostáva do najbližšieho voľna. **Otáčaním** listuješ po dňoch dopredu aj dozadu.
-- Sviatky: dni pracovného pokoja (červené) a štátne sviatky, ktoré sú pracovným dňom (oranžové). Veľký piatok a Veľkonočný pondelok sa počítajú pre každý rok. V roku 2026 sú 8. máj a 15. september pracovné dni (konsolidácia), od roku 2027 opäť voľno. Ak sa zákon zmení, upraví sa to v `src/namedays.cpp`.
+- Sviatky: dni pracovného pokoja (červené) a štátne sviatky, ktoré sú pracovným dňom (oranžové). Veľký piatok a Veľkonočný pondelok sa počítajú pre každý rok. V roku 2026 sú 8. máj a 15. september pracovné dni (konsolidácia), od roku 2027 opäť voľno. V českom kalendári sú všetky svátky voľné dni. Ak sa zákon zmení, upraví sa to v `src/namedays.cpp`.
 - Na webe v záložke **Vesmír**: meniny na týždeň a políčko **„Kedy má meniny…“** (napr. Ľuboš → 24. 9.).
 
 ## Vesmír – Mesiac, Slnko a ISS (od verzie 6)

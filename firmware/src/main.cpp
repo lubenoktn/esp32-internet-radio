@@ -46,6 +46,8 @@
 #include "ota.h"
 #include "saver_screen.h"
 #include <time.h>
+#include "namedays.h"
+#include "i18n.h"
 
 enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert };
 
@@ -346,17 +348,18 @@ static char        menuCancel[32];
 
 static void showMenuScreen() {
   static const int   opts[] = { 15, 30, 45, 60, 90 };
-  static const char* optTxt[] = { "Uspať o 15 min", "Uspať o 30 min", "Uspať o 45 min",
-                                  "Uspať o 60 min", "Uspať o 90 min" };
+  static char optTxt[5][24];
+  for (int i = 0; i < 5; i++)
+    snprintf(optTxt[i], sizeof(optTxt[i]), L("Uspať o %d min", "Uspat za %d min", "Sleep in %d min"), opts[i]);
   menuN = 0;
-  menuTxt[menuN] = playing ? "Stop" : "Hrať";   menuCode[menuN++] = -1;
+  menuTxt[menuN] = playing ? "Stop" : L("Hrať", "Hrát", "Play");   menuCode[menuN++] = -1;
   int left = sleepLeftS();
   if (left >= 0) {
-    snprintf(menuCancel, sizeof(menuCancel), "Zrušiť (%d min)", (left + 59) / 60);
+    snprintf(menuCancel, sizeof(menuCancel), L("Zrušiť (%d min)", "Zrušit (%d min)", "Cancel (%d min)"), (left + 59) / 60);
     menuTxt[menuN] = menuCancel;                 menuCode[menuN++] = 0;
   }
   for (int i = 0; i < 5; i++) { menuTxt[menuN] = optTxt[i]; menuCode[menuN++] = opts[i]; }
-  menuTxt[menuN] = "Späť";                       menuCode[menuN++] = -2;
+  menuTxt[menuN] = L("Späť", "Zpět", "Back");     menuCode[menuN++] = -2;
   menuSel = 0;
   setScreen(Screen::Menu);
   UI::showMenu(left >= 0 ? "MENU  Zz" : "MENU", menuTxt, menuN, menuSel);
@@ -578,6 +581,21 @@ static void webDisplayShow(uint8_t what) {
   }
 }
 
+// Zmenený jazyk alebo kalendár na webe (v11): prekresli, čo je na displeji
+static void webLangChanged() {
+  switch (screen) {
+    case Screen::Playing:  showPlayingScreen(); break;
+    case Screen::List:     showListScreen(); break;
+    case Screen::Weather:  showWeatherScreen(); break;
+    case Screen::Aircraft: showAircraftScreen(); break;
+    case Screen::Space:    showSpaceScreen(); break;
+    case Screen::Calendar: showCalendarScreen(); break;
+    case Screen::Menu:     showMenuScreen(); break;
+    case Screen::IssAlert: UI::showIssAlert(alertPass); break;
+    default: break;                        // šetrič a nočné hodiny sa prekreslia samé
+  }
+}
+
 // Ďalšia obrazovka pri striedaní po nečinnosti (poradie: počasie, lietadlá,
 // vesmír, meniny). Počasie sa preskočí, kým nie je načítané.
 static void showIdleScreen(bool next) {
@@ -630,7 +648,7 @@ static void handleInput() {
   }
 
   if (ev == ButtonEvent::VeryLong) {
-    UI::showMessage("Mažem WiFi...", "reštart");
+    UI::showMessage(L("Mažem WiFi...", "Mažu WiFi...", "Erasing WiFi..."), L("reštart", "restart", "restart"));
     delay(1000);
     WifiSetup::resetSettings();     // reštartuje ESP
   }
@@ -727,9 +745,11 @@ void setup() {
                 (unsigned)(ESP.getFreePsram() >> 10),
                 (unsigned)(ESP.getFreeSketchSpace() >> 10));
 
+  I18n::begin();                           // jazyk rozhrania (v11)
+  Namedays::begin();                       // kalendár menín SK / CZ (v11)
   Encoder::begin();
   UI::begin();
-  UI::showMessage("Internetové rádio", "štartujem...");
+  UI::showMessage(L("Internetové rádio", "Internetové rádio", "Internet radio"), L("štartujem...", "startuji...", "starting..."));
 
   if (digitalRead(PIN_ENC_SW) == LOW) {   // tlačidlo držané pri štarte
     delay(50);
@@ -743,7 +763,7 @@ void setup() {
   rotation = prefs.getUChar("rotation", TFT_ROTATION) & 3;
   if (rotation != TFT_ROTATION) {
     UI::setRotation(rotation);
-    UI::showMessage("Internetové rádio", "štartujem...");
+    UI::showMessage(L("Internetové rádio", "Internetové rádio", "Internet radio"), L("štartujem...", "startuji...", "starting..."));
   }
   bool wasPlaying = prefs.getBool("playing", true);
   weatherIdleS = prefs.getUShort("wIdle", WEATHER_IDLE_S_DEFAULT);
@@ -760,7 +780,7 @@ void setup() {
   AudioPlayer::setVolume(volume);
 
   if (!WifiSetup::begin(statusCallback)) {
-    UI::showMessage("WiFi sa nepripojila", "reštart o 5 s");
+    UI::showMessage(L("WiFi sa nepripojila", "WiFi se nepřipojila", "WiFi not connected"), L("reštart o 5 s", "restart za 5 s", "restart in 5 s"));
     delay(5000);
     ESP.restart();
   }
@@ -776,7 +796,8 @@ void setup() {
                           webIdleMode, webIdleModeGet, webShowAircraft,
                           webIdleMask, webIdleMaskGet, webShowSpace, webShowCalendar,
                           webSleep, webSleepLeft, webAsleep,
-                          webDisplay, webSetDisplay, webDisplayShow, webNight };
+                          webDisplay, webSetDisplay, webDisplayShow, webNight,
+                          webLangChanged };
   WebUI::begin(cb);
   Ota::begin({ otaBefore, otaAfter });     // nahrávanie z VS Code cez WiFi
   UI::setAddress(WifiSetup::ip().c_str());
@@ -819,7 +840,7 @@ void loop() {
     UI::updateClock(Clock::timeStr().c_str(), Clock::dateStr().c_str());
 
     static String lastIp;                  // IP sa môže zmeniť po výpadku WiFi
-    String ip = WifiSetup::connected() ? WifiSetup::ip() : String("bez WiFi");
+    String ip = WifiSetup::connected() ? WifiSetup::ip() : String(L("bez WiFi", "bez WiFi", "no WiFi"));
     if (ip != lastIp) { lastIp = ip; UI::setAddress(ip.c_str()); }
 
     if (screen == Screen::Playing) {

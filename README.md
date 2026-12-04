@@ -1,15 +1,15 @@
 # 📻 Internetové rádio s ESP32-S3
 
 Stolové internetové rádio postavené na **ESP32-S3**, malom farebnom displeji 1,3" a jednom otočnom gombíku.
-Okrem staníc ukazuje počasie, lietadlá nad hlavou, prelety ISS, fázu Mesiaca, slovenské meniny a v noci sa samo stlmí na veľké hodiny.
+Okrem staníc ukazuje počasie, lietadlá nad hlavou, prelety ISS, fázu Mesiaca, slovenské alebo české meniny a v noci sa samo stlmí na veľké hodiny.
 Celé sa ovláda jedným enkodérom a cez webovú stránku `http://radio.local` z mobilu.
 
 | Počasie | Lietadlá v okolí | Vesmír a meniny | Šetrič a nočný režim |
 |---|---|---|---|
 | ![Počasie](docs/img/pocasie-nahlad.gif) | ![Lietadlá](docs/img/lietadla-nahlad.gif) | ![Vesmír a meniny](docs/img/vesmir-meniny-nahlad.gif) | ![Šetrič](docs/img/setric-nocny-nahlad.gif) |
 
-> **Stav:** firmvér verzia 9. Od v9 rádio **naozaj hrá** – MP3, AAC aj HLS streamy cez zosilňovač MAX98357A (I2S).
-> Displej, ovládanie, web, počasie, lietadlá, vesmír, meniny, nočný režim, šetrič a aktualizácia cez WiFi fungujú.
+> **Stav:** firmvér verzia 11. Od v9 rádio **naozaj hrá** – MP3, AAC aj HLS streamy cez zosilňovač MAX98357A (I2S).
+> v10 pridala hlasové upozornenie pred preletom ISS, v11 jazyky rozhrania **SK / CZ / EN** a český kalendár menín a sviatkov.
 
 ## Čo to vie
 
@@ -19,12 +19,14 @@ Celé sa ovláda jedným enkodérom a cez webovú stránku `http://radio.local` 
 - **Počasie** – [Open-Meteo](https://open-meteo.com) (bez registrácie), animované ikony, predpoveď na 3 dni, miesto si nastavíš na webe.
 - **Lietadlá** – radar s lietadlami v okruhu 10–200 km z verejnej siete ADS-B ([adsb.lol](https://adsb.lol)), farba podľa výšky, detail vybraného lietadla.
 - **Vesmír** – Mesiac v skutočnej fáze, východ a západ Slnka, najbližšie prelety **ISS** (počítané priamo v rádiu modelom SGP4) a či bude stanica vidieť voľným okom.
-- **Meniny a sviatky** – oficiálny slovenský menný kalendár a sviatky SR, bez internetu.
+- **Meniny a sviatky** – slovenský alebo český menný kalendár so sviatkami SR / ČR (prepína sa na webe), bez internetu.
+- **Jazyky SK / CZ / EN** – displej, webová stránka aj hlasová hláška; jazyk a kalendár sa nastavujú nezávisle.
+- **Upozornenie pred preletom ISS** – pár minút vopred odpočet na displeji a hlasová hláška.
 - **Nočný režim** – od 22:00 do 6:30 sa displej po chvíli stlmí na veľké jantárové hodiny.
 - **Šetrič obrazovky** – padajúci sneh (keď naozaj sneží, sám od seba), hviezdna obloha, analógové hodiny.
 - **Uspávanie** – 15 až 90 minút, na konci sa rádio pomaly stíši.
 - **Aktualizácia cez WiFi** – nový firmvér nahráš z webovej stránky rádia alebo priamo z VS Code. Ak by nová verzia padala, rádio sa samo vráti k predchádzajúcej.
-- **Slovenská diakritika** na displeji (vlastné písmo).
+- **Slovenská a česká diakritika** na displeji (vlastné písmo).
 
 ## Hardvér
 
@@ -75,10 +77,14 @@ Podrobný návod, ovládanie a riešenie problémov sú v [firmware/README.md](f
 
 ## Krabička
 
-3D tlačená krabička v retro štýle, 150 × 90 × 80 mm. Model je parametrický v OpenSCADe, takže rozmery sa dajú prispôsobiť vlastným dielom.
-Súbory a návod na tlač a montáž sú v [`enclosure/`](enclosure).
+3D tlačená krabička v retro štýle. Model je parametrický v OpenSCADe, takže rozmery sa dajú prispôsobiť vlastným dielom.
 
-![Model krabičky](docs/img/model-A-nahlad.png)
+- **v2 (odporúčaná)** – 122 × 84 × 72 mm, navrhnutá podľa skutočných dielov (ESP32-S3 N16R8 s naletovanými kolíkmi, reproduktor Ø40 mm sa zacvakne, vetranie, miesto pre senzor AHT20). Súbory a návod: [`enclosure/v2/`](enclosure/v2).
+- **v1** – pôvodná, 150 × 90 × 80 mm: [`enclosure/`](enclosure).
+
+| v2 | v1 |
+|---|---|
+| ![Krabička v2](docs/img/model-v2-nahlad.png) | ![Krabička v1](docs/img/model-A-nahlad.png) |
 
 ## Štruktúra repozitára
 
@@ -88,14 +94,14 @@ firmware/     PlatformIO projekt (Arduino, ESP32-S3)
   src/               zdrojáky (displej, web, počasie, lietadlá, ISS, ...)
   lib/sgp4/          výpočet dráhy ISS (SGP4, D. Vallado / python-sgp4)
   tools/             skripty na generovanie písma a menného kalendára
-enclosure/    krabička: OpenSCAD model a STL súbory
+enclosure/    krabička v1: OpenSCAD model a STL súbory
+  v2/          krabička v2 (menšia, podľa skutočných dielov)
 docs/         obrázky a článok o projekte
 ```
 
 ## Plány
 
 - ⏰ budík so stanicou a postupným zosilnením
-- 🛰️ upozornenie pred viditeľným preletom ISS
 - 🌡️ teplota a vlhkosť v izbe (senzor AHT20)
 - 📱 webová stránka ako appka na ploche mobilu
 
