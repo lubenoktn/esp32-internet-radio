@@ -1,0 +1,819 @@
+// ============================================================
+//  Internetové rádio – ESP32-S3 + ST7789 + KY-040 (+ MAX98357A)
+//
+//  Ovládanie:
+//   Zoznam staníc:  otáčanie = výber, klik = prehrať,
+//                   dlhé stlačenie = späť na "Práve hrá"
+//   Práve hrá:      otáčanie = hlasitosť, klik = zoznam staníc,
+//                   dvojklik = počasie, dlhé stlačenie = MENU
+//   Menu:           stop / hrať, uspávanie 15–90 min (otáčanie = výber,
+//                   klik = potvrdiť, dlhé stlačenie = späť)
+//   Uspávanie:      displej je zhasnutý – otočenie / stlačenie ho zapne
+//   Počasie:        dvojklik = lietadlá, klik / otočenie = späť na
+//                   "Práve hrá", dlhé stlačenie = stop / play
+//   Lietadlá:       otáčanie = výber lietadla, dvojklik = vesmír,
+//                   klik = späť na "Práve hrá", dlhé stlačenie = stop / play
+//   Vesmír:         otáčanie = ďalší prelet ISS, dvojklik = meniny,
+//                   klik = späť, dlhé stlačenie = stop / play
+//   Meniny:         otáčanie = listovanie po dňoch, klik / dvojklik = späť,
+//                   dlhé stlačenie = stop / play
+//   Šetrič / nočné hodiny: prvé otočenie / stlačenie len zobudí displej
+//                   (od verzie 8; nastavuje sa na webe: Moje stanice -> Displej)
+//   Kdekoľvek:      podržať 5 s = vymazať WiFi a spustiť nastavenie
+//
+//  Webová stránka (správa staníc): http://radio.local alebo IP
+//  adresa zobrazená na obrazovke "Práve hrá".
+//  Aktualizácia firmvéru cez WiFi (od verzie 7): web -> záložka Systém,
+//  alebo VS Code -> prostredie "esp32s3-wifi" -> Upload.
+// ============================================================
+#include <Arduino.h>
+#include <Preferences.h>
+#include "config.h"
+#include "encoder.h"
+#include "display_ui.h"
+#include "stations.h"
+#include "wifi_setup.h"
+#include "audio_player.h"
+#include "clock.h"
+#include "web_ui.h"
+#include "weather.h"
+#include "aircraft.h"
+#include "iss.h"
+#include "ota.h"
+#include "saver_screen.h"
+#include <time.h>
+
+enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night };
+
+// Čo ukázať po nečinnosti na "Práve hrá" (bity, môže ich byť viac – striedajú sa)
+enum IdleBits : uint8_t { IDLE_WEATHER = 1, IDLE_AIRCRAFT = 2, IDLE_SPACE = 4, IDLE_CALENDAR = 8,
+                          IDLE_ALL = 15 };
+
+static Screen      screen = Screen::Playing;
+static int         cursor = 0;        // vybraná položka v zozname
+static int         current = 0;       // aktuálne hrajúca stanica
+static bool        playing = false;
+static uint8_t     volume = VOLUME_DEFAULT;
+static uint8_t     rotation = TFT_ROTATION;
+static Preferences prefs;
+static uint32_t    lastActivity = 0;
+static uint32_t    saveAt = 0;        // odložené uloženie nastavení
+static String      lastTitle;
+static uint16_t    weatherIdleS = WEATHER_IDLE_S_DEFAULT;  // 0 = nikdy
+static uint32_t    weatherGen = 0;
+static uint8_t     idleMask = IDLE_MASK_DEFAULT;
+static uint32_t    screenSince = 0;
+static uint32_t    airGen = 0;
+static Aircraft::Data airBuf;          // kópia zoznamu lietadiel (veľká – nie na zásobníku)
+
+// Uspávanie
+static uint32_t sleepEnd = 0;          // millis() konca, 0 = vypnuté
+static bool     asleep = false;        // displej zhasnutý po uspaní
+static bool     sleepStopped = false;  // hudbu zastavilo uspávanie (po zapnutí hrá ďalej)
+static int      fadeVol = -1;          // hlasitosť počas stišovania
+static void     showSleepCountdown();
+
+// Nočný režim a šetrič (od verzie 8)
+static WebUI::Display disp;
+static bool     isNight = false;       // práve je noc (počíta sa raz za sekundu)
+static bool     dimmed = false;        // v noci stlmené – prvý dotyk len rozsvieti
+static uint32_t nightTestUntil = 0;    // ukážka nočných hodín z webu
+static uint32_t previewUntil = 0;      // ukážka jasu pri zmene na webe
+static uint8_t  previewPct = 0;
+static uint8_t  saverKind = 0;
+static bool     saverFail = false;     // nebola pamäť na šetrič – neskúšaj stále dookola
+static int      blCur = -1;            // aktuálny jas podsvietenia (PWM 0..255)
+
+static void setScreen(Screen s) {
+  screen = s;
+  screenSince = millis();
+  Encoder::setDoubleClick(s != Screen::List && s != Screen::Menu);   // bez oneskorenia
+  // Lietadlá sa sťahujú len keď sú na displeji (pri striedaní obrazoviek
+  // aj počas ostatných, aby boli pripravené)
+  bool rotating = (idleMask & IDLE_AIRCRAFT) && (idleMask & ~IDLE_AIRCRAFT) &&
+                  (s == Screen::Weather || s == Screen::Space || s == Screen::Calendar);
+  Aircraft::setActive(s == Screen::Aircraft || rotating);
+}
+
+static void showAircraftScreen() {
+  setScreen(Screen::Aircraft);
+  if (Aircraft::gen() != airGen) {      // najnovšie údaje, ak sú
+    Aircraft::get(airBuf);
+    airGen = airBuf.gen;
+    UI::setAircraft(airBuf);
+  }
+  UI::showAircraft();
+}
+
+static void showWeatherScreen() {
+  setScreen(Screen::Weather);
+  UI::showWeather();
+}
+
+static void showSpaceScreen() {
+  setScreen(Screen::Space);
+  UI::showSpace();
+}
+
+static void showCalendarScreen() {
+  setScreen(Screen::Calendar);
+  UI::showCalendar();
+}
+
+// Testovací režim: drž tlačidlo enkodéra pri zapnutí / resete.
+// Zobrazí stavy pinov CLK, DT, SW a počítadlá. Ukončí sa resetom.
+static void encoderTestMode() {
+  Serial.println("[test] rezim testu enkodera");
+  long clicks = 0;
+  const char* last = "-";
+  String prev;
+  while (true) {
+    clicks += Encoder::readDelta();
+    switch (Encoder::pollButton()) {
+      case ButtonEvent::Click:     last = "klik"; break;
+      case ButtonEvent::LongPress: last = "dlhé"; break;
+      case ButtonEvent::VeryLong:  last = "5 s";  break;
+      default: break;
+    }
+    int clk = digitalRead(PIN_ENC_CLK), dt = digitalRead(PIN_ENC_DT),
+        sw = digitalRead(PIN_ENC_SW);
+    long raw = Encoder::rawCount();
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%d%d%d/%ld/%ld/%s", clk, dt, sw, raw, clicks, last);
+    String now(buf);
+    if (now != prev) {
+      prev = now;
+      Serial.printf("CLK=%d DT=%d SW=%d kroky=%ld cvaky=%ld tlacidlo=%s\n",
+                    clk, dt, sw, raw, clicks, last);
+      UI::showEncoderTest(clk, dt, sw, raw, clicks, last);
+    }
+    delay(2);
+  }
+}
+
+static void statusCallback(const char* l1, const char* l2) {
+  UI::showMessage(l1, l2);
+}
+
+static void scheduleSave() { saveAt = millis() + 3000; }
+
+static void saveSettings() {
+  prefs.putInt("station", current);
+  prefs.putUChar("volume", volume);
+  prefs.putBool("playing", playing || sleepStopped);
+  Serial.println("[prefs] ulozene");
+}
+
+static void showPlayingScreen() {
+  setScreen(Screen::Playing);
+  const Station& s = Stations::get(current);
+  lastTitle = AudioPlayer::streamTitle();
+  UI::showPlaying(s.name.c_str(), current, Stations::count(), lastTitle.c_str(),
+                  volume, playing);
+  showSleepCountdown();
+}
+
+static void showListScreen() {
+  setScreen(Screen::List);
+  cursor = current;
+  UI::showList(cursor, playing ? current : -1);
+}
+
+// ---------- Uspávanie ----------
+static int sleepLeftS() {
+  if (!sleepEnd) return -1;
+  int32_t ms = (int32_t)(sleepEnd - millis());
+  return ms > 0 ? (ms + 999) / 1000 : 0;
+}
+
+static void showSleepCountdown() {
+  int s = sleepLeftS();
+  UI::updateSleep(s < 0 ? -1 : (s + 59) / 60);
+}
+
+static void endFade() {                 // vráť skutočnú hlasitosť
+  if (fadeVol >= 0) { fadeVol = -1; AudioPlayer::setVolume(volume); }
+}
+
+static void setSleep(int minutes) {
+  minutes = constrain(minutes, 0, SLEEP_MAX_MIN);
+  sleepEnd = minutes ? millis() + minutes * 60000UL : 0;
+  if (minutes && !sleepEnd) sleepEnd = 1;
+  endFade();
+  showSleepCountdown();
+  Serial.printf("[sleep] %d min\n", minutes);
+}
+
+static void wakeUp() {
+  if (!asleep) return;
+  asleep = false;                       // jas nastaví backlightLoop()
+  Serial.println("[sleep] displej zapnuty");
+}
+
+// ---------- Jas, nočný režim, šetrič (od verzie 8) ----------
+static int pctToPwm(int p) {            // oko vníma jas nelineárne
+  if (p <= 0) return 0;
+  int v = (int)lroundf(255.0f * p * p / 10000.0f);
+  return v < 1 ? 1 : v > 255 ? 255 : v;
+}
+
+static bool nightNowCalc() {
+  if (!disp.nightOn || !Clock::valid() || disp.nightFrom == disp.nightTo) return false;
+  time_t t = time(nullptr);
+  struct tm lt;
+  localtime_r(&t, &lt);
+  int m = lt.tm_hour * 60 + lt.tm_min;
+  return disp.nightFrom < disp.nightTo ? (m >= disp.nightFrom && m < disp.nightTo)
+                                       : (m >= disp.nightFrom || m < disp.nightTo);
+}
+
+static int targetPwm() {
+  if (previewUntil && (int32_t)(previewUntil - millis()) > 0) return pctToPwm(previewPct);
+  if (asleep) return (isNight && disp.nightClock) ? pctToPwm(disp.nightBri) : 0;
+  if (isNight && dimmed) return pctToPwm(disp.nightBri);
+  return pctToPwm(disp.dayBri);
+}
+
+static void backlightLoop() {           // plynulá zmena jasu
+  static uint32_t last = 0;
+  int target = targetPwm();
+  if (blCur < 0) { blCur = target; UI::setBacklight(blCur); return; }
+  if (blCur == target || millis() - last < 12) return;
+  last = millis();
+  int step = max(1, abs(target - blCur) / 8);
+  blCur += target > blCur ? step : -step;
+  UI::setBacklight(blCur);
+}
+
+static void loadDisplay() {
+  disp.dayBri     = prefs.getUChar("dBri", DAY_BRI_DEFAULT);
+  disp.nightBri   = prefs.getUChar("nBri", NIGHT_BRI_DEFAULT);
+  disp.nightOn    = prefs.getBool("nOn", true);
+  disp.nightFrom  = prefs.getUShort("nFrom", NIGHT_FROM_DEFAULT) % 1440;
+  disp.nightTo    = prefs.getUShort("nTo", NIGHT_TO_DEFAULT) % 1440;
+  disp.nightClock = prefs.getBool("nClk", true);
+  disp.saver      = prefs.getUChar("sv", SAVER_DEFAULT) % 5;
+  disp.saverMin   = prefs.getUChar("svMin", SAVER_MIN_DEFAULT);
+  disp.saverSnow  = prefs.getBool("svSnow", true);
+}
+
+// Ktorý šetrič teraz (sneh, keď sneží; pri striedaní každých SAVER_SWITCH_MIN minút iný)
+static uint8_t pickSaver() {
+  Weather::Data w = Weather::get();
+  if (disp.saverSnow && w.valid && SaverScreen::snowLevel(w.code)) return SaverScreen::SNOW;
+  if (disp.saver >= 1 && disp.saver <= 3) return disp.saver;
+  uint32_t idleMin = (millis() - lastActivity) / 60000UL;
+  return 1 + (idleMin / SAVER_SWITCH_MIN) % 3;
+}
+
+static void showSaverScreen(uint8_t k) {
+  if (!UI::showSaver(k)) { saverFail = true; return; }
+  saverKind = k;
+  setScreen(Screen::Saver);
+  Serial.printf("[setric] %d\n", k);
+}
+
+static void showNightScreen() {
+  setScreen(Screen::Night);
+  UI::showNight();
+}
+
+static void goToSleep() {
+  sleepEnd = 0;
+  if (playing) {
+    AudioPlayer::stop();
+    playing = false;
+    sleepStopped = true;                 // po vypnutí a zapnutí rádio hrá ďalej
+  }
+  endFade();
+  showPlayingScreen();                   // pripravená obrazovka po zobudení
+  UI::updateSleep(-1);
+  asleep = true;                         // displej zhasne (v noci ostanú stlmené hodiny)
+  if (isNight && disp.nightClock) showNightScreen();
+  Serial.println("[sleep] uspane");
+}
+
+// volá sa často z loop(): stišovanie na konci a uspanie
+static void sleepLoop() {
+  if (!sleepEnd) return;
+  int32_t ms = (int32_t)(sleepEnd - millis());
+  if (ms <= 0) { goToSleep(); return; }
+  if (playing && ms < SLEEP_FADE_S * 1000L) {
+    int v = (int)((int64_t)volume * ms / (SLEEP_FADE_S * 1000L));
+    if (v != fadeVol) { fadeVol = v; AudioPlayer::setVolume(v); }
+  }
+}
+
+static void playStation(int index) {
+  wakeUp();
+  sleepStopped = false;
+  current = index;
+  playing = AudioPlayer::play(Stations::get(index).url.c_str());
+  scheduleSave();
+  showPlayingScreen();
+}
+
+static void togglePlay() {
+  wakeUp();
+  sleepStopped = false;
+  if (playing) {
+    AudioPlayer::stop();
+    playing = false;
+  } else {
+    playing = AudioPlayer::play(Stations::get(current).url.c_str());
+  }
+  UI::updateState(playing);
+  scheduleSave();
+}
+
+// ---------- Menu (dlhé stlačenie na "Práve hrá") ----------
+// Kód položky: -1 stop/hrať, -2 späť, 0 zrušiť uspávanie, >0 uspať o N minút
+static const char* menuTxt[9];
+static int         menuCode[9];
+static int         menuN = 0, menuSel = 0;
+static char        menuCancel[32];
+
+static void showMenuScreen() {
+  static const int   opts[] = { 15, 30, 45, 60, 90 };
+  static const char* optTxt[] = { "Uspať o 15 min", "Uspať o 30 min", "Uspať o 45 min",
+                                  "Uspať o 60 min", "Uspať o 90 min" };
+  menuN = 0;
+  menuTxt[menuN] = playing ? "Stop" : "Hrať";   menuCode[menuN++] = -1;
+  int left = sleepLeftS();
+  if (left >= 0) {
+    snprintf(menuCancel, sizeof(menuCancel), "Zrušiť (%d min)", (left + 59) / 60);
+    menuTxt[menuN] = menuCancel;                 menuCode[menuN++] = 0;
+  }
+  for (int i = 0; i < 5; i++) { menuTxt[menuN] = optTxt[i]; menuCode[menuN++] = opts[i]; }
+  menuTxt[menuN] = "Späť";                       menuCode[menuN++] = -2;
+  menuSel = 0;
+  setScreen(Screen::Menu);
+  UI::showMenu(left >= 0 ? "MENU  Zz" : "MENU", menuTxt, menuN, menuSel);
+}
+
+static void menuClick() {
+  int code = menuCode[menuSel];
+  if (code == -1) togglePlay();
+  else if (code >= 0) setSleep(code);
+  showPlayingScreen();
+}
+
+// ---------- Aktualizácia firmvéru (ota.cpp) ----------
+static bool otaWasPlaying = false;
+
+static void otaBefore() {                 // začína sa nahrávať
+  wakeUp();                               // priebeh má byť vidieť aj po uspaní
+  dimmed = false;                         // aj v noci naplno
+  previewUntil = nightTestUntil = 0;
+  blCur = pctToPwm(max<int>(disp.dayBri, 30));
+  UI::setBacklight(blCur);
+  if (saveAt) { saveAt = 0; saveSettings(); }   // neuložené nastavenia ulož hneď
+  otaWasPlaying = playing;
+  if (playing) AudioPlayer::stop();       // "playing" ostáva – po reštarte hrá ďalej
+  Aircraft::setActive(false);             // nesťahuj lietadlá počas zápisu
+}
+
+static void otaAfter() {                  // nahrávanie zlyhalo – pokračuj ako predtým
+  if (otaWasPlaying) playing = AudioPlayer::play(Stations::get(current).url.c_str());
+  lastActivity = millis();
+  showPlayingScreen();
+}
+
+// ---------- Volania z webovej stránky ----------
+static void redrawScreen() {
+  if (screen == Screen::Saver) {
+    showSaverScreen(saverKind);
+  } else if (screen == Screen::Night) {
+    showNightScreen();
+  } else if (screen == Screen::Weather) {
+    showWeatherScreen();
+  } else if (screen == Screen::Aircraft) {
+    showAircraftScreen();
+  } else if (screen == Screen::Space) {
+    showSpaceScreen();
+  } else if (screen == Screen::Calendar) {
+    showCalendarScreen();
+  } else if (screen == Screen::List) {
+    cursor = constrain(cursor, 0, Stations::count() - 1);
+    UI::showList(cursor, playing ? current : -1);
+  } else {
+    showPlayingScreen();
+  }
+}
+
+// dotyk z webu: rozsviet displej, ako keby niekto otočil enkodérom
+static void touch() { wakeUp(); lastActivity = millis(); dimmed = false; nightTestUntil = 0; }
+
+static void webPlay(int i) { touch(); playStation(i); }
+
+static void webStop() {
+  if (playing) togglePlay();
+}
+
+static void webVolume(uint8_t v) {
+  volume = v;
+  AudioPlayer::setVolume(volume);
+  if (screen == Screen::Playing) UI::updateVolume(volume);
+  scheduleSave();
+}
+
+static void webRemoved(int i) {
+  if (current > i) {
+    current--;
+  } else if (current == i) {               // zmazaná práve hrajúca stanica
+    current = min(i, Stations::count() - 1);
+    if (playing) { AudioPlayer::stop(); playing = false; }
+  }
+  if (cursor >= i && cursor > 0) cursor--;
+  scheduleSave();
+  redrawScreen();
+}
+
+static void webMoved(int from, int to) {
+  if (current == from) current = to;
+  else if (current == to) current = from;
+  scheduleSave();
+  redrawScreen();
+}
+
+static void webChanged() {
+  current = constrain(current, 0, Stations::count() - 1);
+  scheduleSave();
+  redrawScreen();
+}
+
+static int     webCurrent() { return current; }
+static bool    webPlaying() { return playing; }
+static uint8_t webVolumeGet() { return volume; }
+static uint8_t webRotationGet() { return rotation; }
+
+static void webRotation(uint8_t r) {
+  rotation = r & 3;
+  prefs.putUChar("rotation", rotation);
+  UI::setRotation(rotation);
+  redrawScreen();
+}
+
+static void webWeatherIdle(uint16_t s) {
+  weatherIdleS = s;
+  prefs.putUShort("wIdle", s);
+}
+static uint16_t webWeatherIdleGet() { return weatherIdleS; }
+static void webShowWeather() { touch(); showWeatherScreen(); }
+static void webShowAircraft() { touch(); showAircraftScreen(); }
+static void webIdleMask(uint8_t m) {
+  idleMask = m & IDLE_ALL;
+  prefs.putUChar("idleMask", idleMask);
+  setScreen(screen);                    // prepočítaj, či sťahovať lietadlá
+}
+static uint8_t webIdleMaskGet() { return idleMask; }
+// starý tvar z verzie 5: 0 počasie, 1 lietadlá, 2 striedať
+static void webIdleMode(uint8_t m) {
+  webIdleMask(m == 1 ? IDLE_AIRCRAFT : m == 2 ? IDLE_WEATHER | IDLE_AIRCRAFT : IDLE_WEATHER);
+}
+static uint8_t webIdleModeGet() {
+  return idleMask == IDLE_AIRCRAFT ? 1 : (idleMask & ~IDLE_WEATHER) ? 2 : 0;
+}
+static void webShowSpace()    { touch(); showSpaceScreen(); }
+static void webShowCalendar() { touch(); showCalendarScreen(); }
+static void webSleep(int m) {
+  setSleep(m);
+  if (screen == Screen::Menu) showPlayingScreen();
+}
+static int  webSleepLeft() { return sleepLeftS(); }
+static bool webAsleep()    { return asleep; }
+
+static WebUI::Display webDisplay() { return disp; }
+static bool webNight() { return isNight; }
+
+static void webSetDisplay(const WebUI::Display& d) {
+  bool briNight = d.nightBri != disp.nightBri, briDay = d.dayBri != disp.dayBri;
+  disp = d;
+  disp.dayBri = constrain(disp.dayBri, 5, 100);
+  disp.nightBri = min<uint8_t>(disp.nightBri, 100);
+  disp.nightFrom %= 1440;
+  disp.nightTo %= 1440;
+  disp.saver %= 5;
+  prefs.putUChar("dBri", disp.dayBri);
+  prefs.putUChar("nBri", disp.nightBri);
+  prefs.putBool("nOn", disp.nightOn);
+  prefs.putUShort("nFrom", disp.nightFrom);
+  prefs.putUShort("nTo", disp.nightTo);
+  prefs.putBool("nClk", disp.nightClock);
+  prefs.putUChar("sv", disp.saver);
+  prefs.putUChar("svMin", disp.saverMin);
+  prefs.putBool("svSnow", disp.saverSnow);
+  saverFail = false;
+  if (briNight || briDay) {               // ukáž nový jas na 4 s
+    previewPct = briNight ? max<uint8_t>(disp.nightBri, 1) : disp.dayBri;
+    previewUntil = millis() + 4000;
+  }
+  isNight = nightNowCalc();
+  if (screen == Screen::Saver && !disp.saver) showPlayingScreen();
+  Serial.printf("[displej] noc %s %02d:%02d-%02d:%02d jas %d/%d %%, setric %d po %d min\n",
+                disp.nightOn ? "zap" : "vyp", disp.nightFrom / 60, disp.nightFrom % 60,
+                disp.nightTo / 60, disp.nightTo % 60, disp.dayBri, disp.nightBri, disp.saver,
+                disp.saverMin);
+}
+
+static void webDisplayShow(uint8_t what) {
+  wakeUp();
+  if (what == 9) {                        // ukážka nočných hodín na 20 s
+    nightTestUntil = millis() + 20000;
+    previewPct = max<uint8_t>(disp.nightBri, 1);
+    previewUntil = nightTestUntil;
+    showNightScreen();
+  } else if (what >= 1 && what <= 3) {    // šetrič ostane, kým sa niekto nedotkne
+    lastActivity = millis();
+    dimmed = false;
+    nightTestUntil = 0;
+    saverFail = false;
+    showSaverScreen(what);
+  }
+}
+
+// Ďalšia obrazovka pri striedaní po nečinnosti (poradie: počasie, lietadlá,
+// vesmír, meniny). Počasie sa preskočí, kým nie je načítané.
+static void showIdleScreen(bool next) {
+  static const Screen order[4] = { Screen::Weather, Screen::Aircraft, Screen::Space,
+                                   Screen::Calendar };
+  int cur = -1;
+  for (int i = 0; i < 4; i++) if (order[i] == screen) cur = i;
+  bool wValid = Weather::get().valid;
+  for (int k = 1; k <= 4; k++) {
+    int i = next && cur >= 0 ? (cur + k) % 4 : (k - 1);
+    if (!(idleMask & (1 << i))) continue;
+    if (order[i] == Screen::Weather && !wValid && idleMask != IDLE_WEATHER) continue;
+    if (order[i] == screen) return;          // jediná povolená – nechaj tak
+    switch (order[i]) {
+      case Screen::Weather:  if (wValid) showWeatherScreen(); break;
+      case Screen::Aircraft: showAircraftScreen(); break;
+      case Screen::Space:    showSpaceScreen(); break;
+      default:               showCalendarScreen(); break;
+    }
+    return;
+  }
+}
+
+static void handleInput() {
+  int delta = Encoder::readDelta();
+  ButtonEvent ev = Encoder::pollButton();
+  if (delta || ev != ButtonEvent::None) {
+    lastActivity = millis();
+    Serial.printf("[enc] otocenie=%d tlacidlo=%d\n", delta, (int)ev);
+    if (asleep) {                         // uspané: prvý dotyk len zapne displej
+      wakeUp();
+      dimmed = false;
+      nightTestUntil = 0;
+      showPlayingScreen();
+      return;
+    }
+    // šetrič, nočné hodiny alebo stlmený displej: prvý dotyk len rozsvieti
+    if (dimmed || screen == Screen::Saver || screen == Screen::Night) {
+      dimmed = false;
+      nightTestUntil = previewUntil = 0;
+      if (screen == Screen::Saver || screen == Screen::Night) showPlayingScreen();
+      return;
+    }
+  }
+
+  if (ev == ButtonEvent::VeryLong) {
+    UI::showMessage("Mažem WiFi...", "reštart");
+    delay(1000);
+    WifiSetup::resetSettings();     // reštartuje ESP
+  }
+
+  switch (screen) {
+    case Screen::List:
+      if (delta) {
+        int n = Stations::count();
+        cursor = ((cursor + delta) % n + n) % n;   // dokola
+        UI::updateList(cursor, playing ? current : -1);
+      }
+      if (ev == ButtonEvent::Click)     playStation(cursor);
+      if (ev == ButtonEvent::LongPress) showPlayingScreen();
+      break;
+
+    case Screen::Playing:
+      if (delta) {
+        int v = constrain((int)volume + delta, 0, VOLUME_MAX);
+        if (v != volume) {
+          volume = v;
+          AudioPlayer::setVolume(volume);
+          UI::updateVolume(volume);
+          scheduleSave();
+        }
+      }
+      if (ev == ButtonEvent::Click)       showListScreen();
+      if (ev == ButtonEvent::DoubleClick) showWeatherScreen();
+      if (ev == ButtonEvent::LongPress)   showMenuScreen();
+      break;
+
+    case Screen::Menu:
+      if (delta) {
+        int sel = constrain(menuSel + delta, 0, menuN - 1);
+        if (sel != menuSel) { menuSel = sel; UI::menuSelect(sel); }
+      }
+      if (ev == ButtonEvent::Click)     menuClick();
+      if (ev == ButtonEvent::LongPress) showPlayingScreen();
+      break;
+
+    case Screen::Weather:
+      if (ev == ButtonEvent::DoubleClick) { showAircraftScreen(); break; }
+      if (ev == ButtonEvent::LongPress) togglePlay();
+      if (delta || ev == ButtonEvent::Click || ev == ButtonEvent::LongPress) {
+        if (delta) {                       // otočenie zároveň mení hlasitosť
+          volume = constrain((int)volume + delta, 0, VOLUME_MAX);
+          AudioPlayer::setVolume(volume);
+          scheduleSave();
+        }
+        showPlayingScreen();
+      }
+      break;
+
+    case Screen::Aircraft:
+      if (delta) UI::aircraftSelect(delta);
+      if (ev == ButtonEvent::DoubleClick) { showSpaceScreen(); break; }
+      if (ev == ButtonEvent::LongPress) togglePlay();
+      if (ev == ButtonEvent::Click || ev == ButtonEvent::LongPress)
+        showPlayingScreen();
+      break;
+
+    case Screen::Space:
+      if (delta) UI::spaceSelect(delta);
+      if (ev == ButtonEvent::DoubleClick) { showCalendarScreen(); break; }
+      if (ev == ButtonEvent::LongPress) togglePlay();
+      if (ev == ButtonEvent::Click || ev == ButtonEvent::LongPress)
+        showPlayingScreen();
+      break;
+
+    case Screen::Saver:
+    case Screen::Night:
+      break;
+
+    case Screen::Calendar:
+      if (delta) UI::calendarScroll(delta);
+      if (ev == ButtonEvent::LongPress) togglePlay();
+      if (ev == ButtonEvent::Click || ev == ButtonEvent::DoubleClick ||
+          ev == ButtonEvent::LongPress)
+        showPlayingScreen();
+      break;
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(200);
+  Serial.printf("\n=== Internetove radio v%s ===\n", Ota::version());
+  Ota::bootCheck();                        // nová verzia po aktualizácii? (návrat pri pádoch)
+  // Kontrola pamäte (ESP32-S3 N16R8: 16 MB flash, 8 MB PSRAM)
+  Serial.printf("[pamat] flash %u MB, PSRAM %s %u kB (volne %u kB), program max %u kB\n",
+                (unsigned)(ESP.getFlashChipSize() >> 20),
+                psramFound() ? "OK" : "NENAJDENA",
+                (unsigned)(ESP.getPsramSize() >> 10),
+                (unsigned)(ESP.getFreePsram() >> 10),
+                (unsigned)(ESP.getFreeSketchSpace() >> 10));
+
+  Encoder::begin();
+  UI::begin();
+  UI::showMessage("Internetové rádio", "štartujem...");
+
+  if (digitalRead(PIN_ENC_SW) == LOW) {   // tlačidlo držané pri štarte
+    delay(50);
+    if (digitalRead(PIN_ENC_SW) == LOW) encoderTestMode();
+  }
+
+  Stations::begin();
+  prefs.begin("radio", false);
+  current = constrain(prefs.getInt("station", 0), 0, Stations::count() - 1);
+  volume  = prefs.getUChar("volume", VOLUME_DEFAULT);
+  rotation = prefs.getUChar("rotation", TFT_ROTATION) & 3;
+  if (rotation != TFT_ROTATION) {
+    UI::setRotation(rotation);
+    UI::showMessage("Internetové rádio", "štartujem...");
+  }
+  bool wasPlaying = prefs.getBool("playing", true);
+  weatherIdleS = prefs.getUShort("wIdle", WEATHER_IDLE_S_DEFAULT);
+  if (prefs.isKey("idleMask")) {
+    idleMask = prefs.getUChar("idleMask", IDLE_MASK_DEFAULT) & IDLE_ALL;
+  } else {                                 // nastavenie z verzie 5 (0 počasie, 1 lietadlá, 2 obe)
+    uint8_t old = prefs.getUChar("idleMode", 0);
+    idleMask = old == 1 ? IDLE_AIRCRAFT : old == 2 ? IDLE_WEATHER | IDLE_AIRCRAFT : IDLE_WEATHER;
+  }
+
+  loadDisplay();
+
+  AudioPlayer::begin();
+  AudioPlayer::setVolume(volume);
+
+  if (!WifiSetup::begin(statusCallback)) {
+    UI::showMessage("WiFi sa nepripojila", "reštart o 5 s");
+    delay(5000);
+    ESP.restart();
+  }
+  Clock::begin();
+  Weather::begin();
+  Aircraft::begin();
+  Iss::begin();
+  WebUI::Callbacks cb = { webPlay, webStop, webVolume, webRemoved, webMoved,
+                          webChanged, webCurrent, webPlaying, webVolumeGet,
+                          webRotation, webRotationGet,
+                          webWeatherIdle, webWeatherIdleGet, webShowWeather,
+                          webIdleMode, webIdleModeGet, webShowAircraft,
+                          webIdleMask, webIdleMaskGet, webShowSpace, webShowCalendar,
+                          webSleep, webSleepLeft, webAsleep,
+                          webDisplay, webSetDisplay, webDisplayShow, webNight };
+  WebUI::begin(cb);
+  Ota::begin({ otaBefore, otaAfter });     // nahrávanie z VS Code cez WiFi
+  UI::setAddress(WifiSetup::ip().c_str());
+  delay(1500);                             // nech je vidieť IP adresa
+
+  if (wasPlaying) playStation(current);
+  else            showPlayingScreen();
+  lastActivity = millis();
+}
+
+void loop() {
+  Ota::loop();
+  if (Ota::busy()) {                       // aktualizácia: displej patrí jej
+    WebUI::loop();
+    return;
+  }
+  AudioPlayer::loop();
+  handleInput();
+  WebUI::loop();
+  sleepLoop();
+  backlightLoop();
+  if (!asleep) {                           // zhasnutý displej netreba kresliť
+    UI::animateWeather();
+    UI::animateAircraft();
+    UI::animateSpace();
+    UI::animateCalendar();
+    UI::animateSaver();
+  }
+
+  static uint32_t lastSlow = 0;
+  uint32_t now = millis();
+
+  if (saveAt && now > saveAt) { saveAt = 0; saveSettings(); }
+
+  if (now - lastSlow > 1000) {          // pomalé úlohy raz za sekundu
+    lastSlow = now;
+    UI::updateWifi(WifiSetup::rssi(), WifiSetup::connected());
+    showSleepCountdown();
+    UI::updateClock(Clock::timeStr().c_str(), Clock::dateStr().c_str());
+
+    static String lastIp;                  // IP sa môže zmeniť po výpadku WiFi
+    String ip = WifiSetup::connected() ? WifiSetup::ip() : String("bez WiFi");
+    if (ip != lastIp) { lastIp = ip; UI::setAddress(ip.c_str()); }
+
+    if (screen == Screen::Playing) {
+      String t = AudioPlayer::streamTitle();
+      if (t != lastTitle) { lastTitle = t; UI::updateTitle(t.c_str()); }
+    }
+
+    // Nové počasie z úlohy na pozadí
+    Weather::Data w = Weather::get();
+    if (w.gen != weatherGen) {
+      weatherGen = w.gen;
+      UI::setWeather(w, Weather::place().c_str());
+    }
+
+    // Po 30 s nečinnosti v zozname sa vráť na "Práve hrá"
+    if ((screen == Screen::List || screen == Screen::Menu) && now - lastActivity > 30000)
+      showPlayingScreen();
+
+    // Nové lietadlá z úlohy na pozadí
+    if (Aircraft::gen() != airGen) {
+      Aircraft::get(airBuf);
+      airGen = airBuf.gen;
+      UI::setAircraft(airBuf);
+    }
+
+    // Nočný režim: po NIGHT_AWAKE_S s nečinnosti stlm displej, ukáž veľké hodiny
+    isNight = nightNowCalc();
+    if (!isNight) dimmed = false;
+    else if (!asleep && now - lastActivity > NIGHT_AWAKE_S * 1000UL) dimmed = true;
+    if (nightTestUntil && (int32_t)(nightTestUntil - now) <= 0) nightTestUntil = 0;
+    bool wantNight = nightTestUntil || (isNight && disp.nightClock && (asleep || dimmed));
+    if (wantNight && screen != Screen::Night) showNightScreen();
+    if (!wantNight && screen == Screen::Night) showPlayingScreen();   // ráno
+
+    // Po nastavenej dobe nečinnosti ukáž počasie / lietadlá / vesmír / meniny
+    bool idle = !asleep && weatherIdleS && idleMask && now - lastActivity > weatherIdleS * 1000UL;
+    if (screen == Screen::Playing && idle) showIdleScreen(false);
+    // Viac obrazoviek: striedajú sa každých IDLE_ALTERNATE_S sekúnd
+    bool rotating = screen == Screen::Weather || screen == Screen::Aircraft ||
+                    screen == Screen::Space || screen == Screen::Calendar;
+    if (idle && rotating && now - screenSince > IDLE_ALTERNATE_S * 1000UL)
+      showIdleScreen(true);
+
+    // Šetrič obrazovky po disp.saverMin minútach (v noci s hodinami nie)
+    if (!asleep && !wantNight && disp.saver && disp.saverMin && !saverFail &&
+        screen != Screen::List && screen != Screen::Menu &&
+        now - lastActivity > disp.saverMin * 60000UL) {
+      uint8_t k = pickSaver();
+      if (screen != Screen::Saver || k != saverKind) showSaverScreen(k);
+    }
+  }
+}

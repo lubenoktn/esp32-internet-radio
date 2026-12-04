@@ -1,0 +1,510 @@
+#include "web_ui.h"
+#include "config.h"
+#include "stations.h"
+#include "clock.h"
+#include "audio_player.h"
+#include "weather.h"
+#include "aircraft.h"
+#include "iss.h"
+#include "astro.h"
+#include "namedays.h"
+#include "space_screen.h"
+#include "web_page.h"
+#include "ota.h"
+#include <WiFi.h>
+#include <WebServer.h>
+#include <ESPmDNS.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <ArduinoJson.h>
+
+namespace {
+  WebServer server(80);
+  WebUI::Callbacks cb;
+
+  void sendState() {
+    JsonDocument doc;
+    doc["current"] = cb.current();
+    doc["playing"] = cb.playing();
+    doc["volume"]  = cb.volume();
+    doc["volumeMax"] = VOLUME_MAX;
+    doc["title"]   = AudioPlayer::streamTitle();
+    doc["time"]    = Clock::timeStr();
+    doc["date"]    = Clock::dateStr();
+    doc["max"]     = Stations::maxCount();
+    doc["audio"]   = (bool)AUDIO_ENABLED;
+    doc["rotation"] = cb.rotation();
+    doc["fw"]      = Ota::version();
+    doc["sleepLeft"] = cb.sleepLeft();
+    doc["asleep"]  = cb.asleep();
+    {                                       // displej: jas, nočný režim, šetrič (v8)
+      WebUI::Display d = cb.display();
+      JsonObject o = doc["disp"].to<JsonObject>();
+      o["dBri"] = d.dayBri;
+      o["nBri"] = d.nightBri;
+      o["nOn"] = d.nightOn;
+      o["nFrom"] = d.nightFrom;
+      o["nTo"] = d.nightTo;
+      o["nClk"] = d.nightClock;
+      o["sv"] = d.saver;
+      o["svMin"] = d.saverMin;
+      o["svSnow"] = d.saverSnow;
+      o["night"] = cb.night();
+    }
+    int y, m, d;
+    if (Clock::today(y, m, d)) {
+      doc["nameday"] = Namedays::names(y, m, d);
+      Namedays::Holiday h = Namedays::holiday(y, m, d);
+      if (h.kind) doc["holiday"] = h.name;
+    }
+
+    Weather::Data w = Weather::get();
+    JsonObject wo = doc["weather"].to<JsonObject>();
+    wo["valid"] = w.valid;
+    wo["place"] = Weather::place();
+    wo["lat"]   = Weather::lat();
+    wo["lon"]   = Weather::lon();
+    wo["idle"]  = cb.weatherIdle();
+    if (w.valid) {
+      wo["temp"]  = w.temp;
+      wo["feels"] = w.feels;
+      wo["wind"]  = w.wind;
+      wo["hum"]   = w.humidity;
+      wo["code"]  = w.code;
+      wo["desc"]  = Weather::describe(w.code);
+      wo["day"]   = w.isDay;
+      wo["age"]   = (millis() - w.fetchedMs) / 60000;   // minúty
+      JsonArray days = wo["days"].to<JsonArray>();
+      for (int i = 0; i < w.days; i++) {
+        JsonObject o = days.add<JsonObject>();
+        o["date"] = w.day[i].date;
+        o["code"] = w.day[i].code;
+        o["desc"] = Weather::describe(w.day[i].code);
+        o["max"]  = w.day[i].tMax;
+        o["min"]  = w.day[i].tMin;
+      }
+    }
+    JsonArray arr = doc["stations"].to<JsonArray>();
+    for (int i = 0; i < Stations::count(); i++) {
+      JsonObject o = arr.add<JsonObject>();
+      o["name"] = Stations::get(i).name;
+      o["url"]  = Stations::get(i).url;
+    }
+    String out;
+    serializeJson(doc, out);
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json; charset=utf-8", out);
+  }
+
+  void fail(const char* msg) {
+    server.send(400, "text/plain; charset=utf-8", msg);
+  }
+
+  int argIndex() {
+    if (!server.hasArg("i")) return -1;
+    return server.arg("i").toInt();
+  }
+
+  void handleAdd() {
+    int i = Stations::add(server.arg("name"), server.arg("url"));
+    if (i < 0) return fail("Stanicu sa nepodarilo pridat (plny zoznam alebo zla adresa).");
+    cb.changed();
+    sendState();
+  }
+
+  void handleRemove() {
+    int i = argIndex();
+    if (!Stations::remove(i)) return fail("Stanicu sa nepodarilo zmazat (posledna sa zmazat neda).");
+    cb.removed(i);
+    sendState();
+  }
+
+  void handleMove() {
+    int i = argIndex();
+    int d = server.arg("d").toInt() < 0 ? -1 : 1;
+    if (!Stations::move(i, d)) return fail("Posun sa nepodaril.");
+    cb.moved(i, i + d);
+    sendState();
+  }
+
+  void handleRename() {
+    if (!Stations::rename(argIndex(), server.arg("name"))) return fail("Premenovanie sa nepodarilo.");
+    cb.changed();
+    sendState();
+  }
+
+  void handlePlay() {
+    int i = argIndex();
+    if (i < 0 || i >= Stations::count()) return fail("Zly index.");
+    cb.play(i);
+    sendState();
+  }
+
+  void handleStop() { cb.stop(); sendState(); }
+  void handleSleep() { cb.setSleep(server.arg("m").toInt()); sendState(); }
+
+  void handleVolume() {
+    int v = constrain(server.arg("v").toInt(), 0, VOLUME_MAX);
+    cb.setVolume(v);
+    sendState();
+  }
+
+  void handleRotation() {
+    cb.setRotation(server.arg("r").toInt() & 3);
+    sendState();
+  }
+
+  void handleWeatherLoc() {
+    if (!server.hasArg("lat") || !server.hasArg("lon")) return fail("Chyba poloha.");
+    float la = server.arg("lat").toFloat(), lo = server.arg("lon").toFloat();
+    if (la < -90 || la > 90 || lo < -180 || lo > 180) return fail("Zla poloha.");
+    String name = server.arg("name");
+    name.trim();
+    if (!name.length()) name = String(la, 2) + ", " + String(lo, 2);
+    if (name.length() > 60) name = name.substring(0, 60);
+    Weather::setLocation(la, lo, name);
+    Aircraft::locationChanged();          // lietadlá sa hľadajú okolo toho istého miesta
+    Iss::locationChanged();               // prelety ISS sa prepočítajú
+    sendState();
+  }
+
+  void handleWeatherIdle() {
+    cb.setWeatherIdle(constrain(server.arg("s").toInt(), 0, 3600));
+    sendState();
+  }
+
+  void handleWeatherShow() { cb.showWeather(); sendState(); }
+
+  // ---------- Lietadlá ----------
+  Aircraft::Data airWeb;                  // veľké – radšej nie na zásobníku
+
+  void sendAir() {
+    Aircraft::webTouch();                 // kým je záložka otvorená, sťahuj
+    Aircraft::get(airWeb);
+    JsonDocument doc;
+    doc["radius"] = Aircraft::radiusKm();
+    doc["hideGround"] = Aircraft::hideGround();
+    doc["mode"]   = cb.idleMode();
+    doc["idle"]   = cb.weatherIdle();
+    doc["place"]  = Weather::place();
+    doc["lat"]    = Weather::lat();
+    doc["lon"]    = Weather::lon();
+    doc["valid"]  = airWeb.valid;
+    doc["error"]  = airWeb.error;
+    doc["total"]  = airWeb.total;
+    doc["age"]    = airWeb.valid ? (millis() - airWeb.fetchedMs) / 1000 : 0;   // sekundy
+    JsonArray arr = doc["planes"].to<JsonArray>();
+    for (int i = 0; i < airWeb.count; i++) {
+      const Aircraft::Plane& p = airWeb.p[i];
+      JsonObject o = arr.add<JsonObject>();
+      o["hex"]  = p.hex;
+      o["call"] = p.call;
+      o["type"] = p.type;
+      if (p.ground)      o["alt"] = "zem";
+      else if (p.hasAlt) o["alt"] = (int)lroundf(p.altFt * 0.3048f);
+      o["spd"]  = (int)lroundf(p.speed);
+      if (p.hasTrack) o["trk"] = (int)lroundf(p.track) % 360;
+      o["dist"] = roundf(p.dist * 10) / 10;
+      o["dir"]  = Aircraft::compass(p.bearing);
+      o["brg"]  = p.bearing;
+      o["vr"]   = p.vrate;
+    }
+    String out;
+    serializeJson(doc, out);
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json; charset=utf-8", out);
+  }
+
+  void handleAirSettings() {
+    if (server.hasArg("radius")) Aircraft::setRadiusKm(server.arg("radius").toInt());
+    if (server.hasArg("ground")) Aircraft::setHideGround(server.arg("ground") != "1");
+    if (server.hasArg("mode"))   cb.setIdleMode(constrain(server.arg("mode").toInt(), 0, 2));
+    sendAir();
+  }
+
+  void handleAirShow() { cb.showAircraft(); sendAir(); }
+
+  // ---------- Vesmír a meniny ----------
+  Iss::Data issWeb;
+
+  String isoLocal(time_t t) {             // "2026-12-03T18:42:00" (miestny čas)
+    if (!t) return "";
+    struct tm lt;
+    localtime_r(&t, &lt);
+    char b[24];
+    strftime(b, sizeof(b), "%Y-%m-%dT%H:%M:%S", &lt);
+    return b;
+  }
+
+  void dayObj(JsonObject o, int y, int m, int d) {
+    char b[12];
+    snprintf(b, sizeof(b), "%04d-%02d-%02d", y, m, d);
+    o["date"] = b;
+    o["wd"] = Namedays::weekday(y, m, d);
+    o["names"] = Namedays::names(y, m, d);
+    Namedays::Holiday h = Namedays::holiday(y, m, d);
+    if (h.kind) {
+      o["holiday"] = h.name;
+      o["off"] = h.kind == Namedays::DAY_OFF;
+    }
+  }
+
+  void sendSky() {
+    JsonDocument doc;
+    doc["mask"] = cb.idleMask();
+    doc["idle"] = cb.weatherIdle();
+    doc["place"] = Weather::place();
+    time_t now = time(nullptr);
+    int y, m, d;
+    if (Clock::today(y, m, d)) {
+      JsonArray days = doc["days"].to<JsonArray>();
+      for (int i = 0; i < 8; i++) {
+        dayObj(days.add<JsonObject>(), y, m, d);
+        Namedays::addDays(y, m, d, 1);
+      }
+      Clock::today(y, m, d);
+      Namedays::Holiday h;
+      int hy, hm, hd;
+      int n = Namedays::nextDayOff(y, m, d, h, hy, hm, hd);
+      if (n >= 0) {
+        JsonObject o = doc["nextOff"].to<JsonObject>();
+        char b[12];
+        snprintf(b, sizeof(b), "%04d-%02d-%02d", hy, hm, hd);
+        o["date"] = b;
+        o["name"] = h.name;
+        o["in"] = n;
+      }
+
+      double lat = Weather::lat(), lon = Weather::lon();
+      Astro::Moon mo = Astro::moon(now);
+      JsonObject jm = doc["moon"].to<JsonObject>();
+      jm["phase"] = Astro::phaseName(mo.elong);
+      jm["illum"] = (int)lround(mo.illum * 100);
+      jm["elong"] = mo.elong;
+      jm["age"] = roundf(mo.ageDays * 10) / 10;
+      static const char* keys[4] = { "new", "first", "full", "last" };
+      for (int i = 0; i < 4; i++) jm[keys[i]] = isoLocal(Astro::nextPhase(now, i));
+
+      struct tm lt;
+      localtime_r(&now, &lt);
+      lt.tm_hour = 0; lt.tm_min = 0; lt.tm_sec = 0; lt.tm_isdst = -1;
+      time_t a = mktime(&lt);
+      lt.tm_mday++; lt.tm_isdst = -1;
+      time_t b = mktime(&lt);
+      Astro::SunDay sd = Astro::sunDay(a, b, lat, lon);
+      JsonObject js = doc["sun"].to<JsonObject>();
+      js["rise"] = isoLocal(sd.rise);
+      js["set"] = isoLocal(sd.set);
+      js["noon"] = isoLocal(sd.noon);
+      js["dawn"] = isoLocal(sd.dawn);
+      js["dusk"] = isoLocal(sd.dusk);
+      js["polar"] = sd.polar;
+      js["len"] = sd.rise && sd.set ? (long)(sd.set - sd.rise) : 0;
+      js["el"] = roundf(Astro::sunElevation(now, lat, lon) * 10) / 10;
+    }
+
+    Iss::get(issWeb);
+    JsonObject ji = doc["iss"].to<JsonObject>();
+    ji["tle"] = issWeb.tle;
+    ji["error"] = issWeb.error;
+    ji["epoch"] = isoLocal(issWeb.tleEpoch);
+    IssCalc::Look L;
+    if (Iss::look(now, L)) {
+      ji["lat"] = roundf(L.latDeg * 100) / 100;
+      ji["lon"] = roundf(L.lonDeg * 100) / 100;
+      ji["alt"] = (int)lround(L.altKm);
+      ji["el"] = roundf(L.el * 10) / 10;
+      ji["az"] = (int)lround(L.az);
+      ji["sunlit"] = L.sunlit;
+    }
+    JsonArray ps = ji["passes"].to<JsonArray>();
+    for (int i = 0; i < issWeb.count; i++) {
+      const IssCalc::Pass& p = issWeb.pass[i];
+      if (p.los < now) continue;
+      JsonObject o = ps.add<JsonObject>();
+      o["aos"] = isoLocal(p.aos);
+      o["max"] = isoLocal(p.tmax);
+      o["los"] = isoLocal(p.los);
+      o["el"] = (int)lround(p.maxEl);
+      o["from"] = SpaceScreen::compass(p.azAos);
+      o["to"] = SpaceScreen::compass(p.azLos);
+      o["vis"] = p.visible;
+    }
+    String out;
+    serializeJson(doc, out);
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json; charset=utf-8", out);
+  }
+
+  void handleIdle() {
+    if (server.hasArg("mask")) cb.setIdleMask(server.arg("mask").toInt() & 15);
+    if (server.hasArg("s"))    cb.setWeatherIdle(constrain(server.arg("s").toInt(), 0, 3600));
+    sendSky();
+  }
+
+  void handleNameday() {
+    JsonDocument doc;
+    int m = 0, d = 0;
+    int n = Namedays::find(server.arg("q").c_str(), m, d);
+    doc["found"] = n;
+    if (n) {
+      doc["month"] = m;
+      doc["day"] = d;
+      doc["names"] = Namedays::names(2024, m, d);
+    }
+    String out;
+    serializeJson(doc, out);
+    server.send(200, "application/json; charset=utf-8", out);
+  }
+
+  // Nastavenia displeja – posiela sa len to, čo sa zmenilo
+  void handleDisplay() {
+    WebUI::Display d = cb.display();
+    auto has = [](const char* k) { return server.hasArg(k); };
+    auto num = [](const char* k) { return (int)server.arg(k).toInt(); };
+    if (has("dBri"))   d.dayBri = constrain(num("dBri"), 5, 100);
+    if (has("nBri"))   d.nightBri = constrain(num("nBri"), 0, 100);
+    if (has("nOn"))    d.nightOn = num("nOn") != 0;
+    if (has("nFrom"))  d.nightFrom = constrain(num("nFrom"), 0, 1439);
+    if (has("nTo"))    d.nightTo = constrain(num("nTo"), 0, 1439);
+    if (has("nClk"))   d.nightClock = num("nClk") != 0;
+    if (has("sv"))     d.saver = constrain(num("sv"), 0, 4);
+    if (has("svMin"))  d.saverMin = constrain(num("svMin"), 0, 240);
+    if (has("svSnow")) d.saverSnow = num("svSnow") != 0;
+    cb.setDisplay(d);
+    sendState();
+  }
+
+  void handleReset() {
+    Stations::resetToDefaults();
+    cb.changed();
+    sendState();
+  }
+
+  // Stream, ktorý posiela dáta rovno do prehliadača (chunked)
+  class ToBrowser : public Stream {
+   public:
+    size_t write(uint8_t c) override { return write(&c, 1); }
+    size_t write(const uint8_t* b, size_t n) override {
+      server.sendContent((const char*)b, n);
+      return n;
+    }
+    int available() override { return 0; }
+    int read() override { return -1; }
+    int peek() override { return -1; }
+    void flush() override {}
+  };
+
+  // Zakóduje parametre požiadavky (okrem "plain") do query stringu
+  String queryString() {
+    String query;
+    for (int i = 0; i < server.args(); i++) {
+      String k = server.argName(i);
+      if (k == "plain") continue;
+      if (query.length()) query += '&';
+      String v = server.arg(i);
+      String enc;
+      for (size_t j = 0; j < v.length(); j++) {
+        char c = v[j];
+        if (isalnum((unsigned char)c) || c == '-' || c == '_' || c == '.') enc += c;
+        else { char h[4]; snprintf(h, sizeof(h), "%%%02X", (uint8_t)c); enc += h; }
+      }
+      query += k + "=" + enc;
+    }
+    return query;
+  }
+
+  // Stiahne JSON z prvého dostupného servera a pošle ho do prehliadača
+  void proxy(const char* const* hosts, int n, const char* path, const char* errMsg) {
+    String query = queryString();
+    for (int i = 0; i < n; i++) {
+      WiFiClientSecure client;
+      client.setInsecure();
+      HTTPClient http;
+      http.useHTTP10(true);
+      http.setTimeout(8000);
+      http.setUserAgent("ESP32-InternetRadio/1.0");
+      String url = String("https://") + hosts[i] + path + "?" + query;
+      if (!http.begin(client, url)) continue;
+      int code = http.GET();
+      if (code == 200) {
+        server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+        server.send(200, "application/json; charset=utf-8", "");
+        ToBrowser out;
+        http.writeToStream(&out);
+        server.sendContent("");
+        http.end();
+        return;
+      }
+      http.end();
+    }
+    server.send(502, "text/plain; charset=utf-8", errMsg);
+  }
+
+  // Záloha: ak prehliadač nevie čítať katalóg priamo, stiahne ho rádio
+  void handleSearch() {
+    static const char* hosts[] = { "de1.api.radio-browser.info",
+                                   "de2.api.radio-browser.info",
+                                   "fi1.api.radio-browser.info" };
+    proxy(hosts, 3, "/json/stations/search", "Katalog stanic nie je dostupny.");
+  }
+
+  // Záloha pre hľadanie miesta (Open-Meteo geocoding)
+  void handleGeocode() {
+    static const char* hosts[] = { "geocoding-api.open-meteo.com" };
+    proxy(hosts, 1, "/v1/search", "Hladanie miesta nie je dostupne.");
+  }
+}
+
+namespace WebUI {
+
+void begin(const Callbacks& callbacks) {
+  cb = callbacks;
+
+  if (MDNS.begin(MDNS_NAME)) {
+    MDNS.addService("http", "tcp", 80);
+    Serial.printf("[web] http://%s.local\n", MDNS_NAME);
+  }
+
+  server.on("/", HTTP_GET, [] {
+    server.send_P(200, "text/html; charset=utf-8", INDEX_HTML);
+  });
+  server.on("/api/state",  HTTP_GET,  sendState);
+  server.on("/api/add",    HTTP_POST, handleAdd);
+  server.on("/api/remove", HTTP_POST, handleRemove);
+  server.on("/api/move",   HTTP_POST, handleMove);
+  server.on("/api/rename", HTTP_POST, handleRename);
+  server.on("/api/play",   HTTP_POST, handlePlay);
+  server.on("/api/stop",   HTTP_POST, handleStop);
+  server.on("/api/volume", HTTP_POST, handleVolume);
+  server.on("/api/sleep",  HTTP_POST, handleSleep);
+  server.on("/api/reset",  HTTP_POST, handleReset);
+  server.on("/api/rotation", HTTP_POST, handleRotation);
+  server.on("/api/display",  HTTP_POST, handleDisplay);
+  server.on("/api/display/show", HTTP_POST, [] {
+    cb.displayShow(constrain((int)server.arg("w").toInt(), 0, 9));
+    sendState();
+  });
+  server.on("/api/search", HTTP_GET,  handleSearch);
+  server.on("/api/geocode", HTTP_GET, handleGeocode);
+  server.on("/api/weather/location", HTTP_POST, handleWeatherLoc);
+  server.on("/api/weather/idle",     HTTP_POST, handleWeatherIdle);
+  server.on("/api/weather/show",     HTTP_POST, handleWeatherShow);
+  server.on("/api/air",              HTTP_GET,  sendAir);
+  server.on("/api/air/settings",     HTTP_POST, handleAirSettings);
+  server.on("/api/air/show",         HTTP_POST, handleAirShow);
+  server.on("/api/sky",              HTTP_GET,  sendSky);
+  server.on("/api/idle",             HTTP_POST, handleIdle);
+  server.on("/api/nameday",          HTTP_GET,  handleNameday);
+  server.on("/api/space/show",       HTTP_POST, [] { cb.showSpace(); sendSky(); });
+  server.on("/api/cal/show",         HTTP_POST, [] { cb.showCalendar(); sendSky(); });
+  server.on("/api/iss/refresh",      HTTP_POST, [] { Iss::refresh(); sendSky(); });
+  Ota::attachWeb(server);                // aktualizácia firmvéru (záložka Systém)
+  server.onNotFound([] { server.send(404, "text/plain", "404"); });
+  server.begin();
+  Serial.printf("[web] http://%s\n", WiFi.localIP().toString().c_str());
+}
+
+void loop() { server.handleClient(); }
+
+}

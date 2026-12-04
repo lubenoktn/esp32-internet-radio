@@ -1,0 +1,921 @@
+#include "display_ui.h"
+#include "config.h"
+#include "stations.h"
+#include "text_util.h"
+#include "weather_screen.h"
+#include "weather_icons.h"
+#include "aircraft_screen.h"
+#include "space_screen.h"
+#include "calendar_screen.h"
+#include "lcd_font.h"
+#include "namedays.h"
+#include "iss.h"
+#include "astro.h"
+#include "clock.h"
+#include "saver_screen.h"
+#include <time.h>
+#include <SPI.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7789.h>
+
+namespace {
+  // displej s podporou slovenskej diakritiky (lcd_font.h)
+  LcdText<Adafruit_ST7789> tft(&SPI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
+
+  // Farby (RGB565)
+  const uint16_t C_BG      = 0x0000;
+  const uint16_t C_HEADER  = 0x10A2;
+  const uint16_t C_TEXT    = 0xFFFF;
+  const uint16_t C_DIM     = 0x8410;
+  const uint16_t C_ACCENT  = 0xFD20;   // oranžová
+  const uint16_t C_SEL_BG  = 0x2A69;
+  const uint16_t C_OK      = 0x07E0;
+
+  const int HEADER_H = 26;
+  const int ROW_H    = 34;   // 6 riadkov na 240x240
+
+  int W, H;
+  int rows;              // počet viditeľných riadkov
+  int listTop = 0;       // prvý zobrazený index
+  int lastSel = -1, lastPlay = -1;
+  int lastRssi = 1, lastConn = -1;
+
+  enum class View { Other, List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night };
+  View view = View::Other;
+  String lastClock, lastDate;   // naposledy nakreslené
+  String knownClock = "--:--", knownDate;
+  String address;               // IP adresa webovej stránky
+  bool lastPlaying = false;
+
+  Weather::Data wData;          // posledné počasie
+  String        wPlace;         // názov miesta (UTF-8, prevedie ho fit())
+  LcdText<GFXcanvas16>* sprite = nullptr;   // sprite pre animovanú ikonu
+  uint32_t      lastFrame = 0;
+
+  Aircraft::Data aData;         // posledný zoznam lietadiel
+  LcdText<GFXcanvas16>* radar = nullptr;    // sprite pre radar
+  uint32_t      lastRadar = 0;
+  int           airSel = 0, airFirst = 0;
+  char          airSelHex[8] = "";  // vybrané lietadlo ostane vybrané aj po obnovení
+
+  // Vesmír
+  LcdText<GFXcanvas16>* moonSpr = nullptr;
+  LcdText<GFXcanvas16>* skySpr = nullptr;
+  SpaceScreen::View sView;
+  int           sPassSel = 0;       // vybraný prelet (otáčanie)
+  uint32_t      sIssGen = 0, lastMoonFrame = 0, lastSkyFrame = 0, sBuiltMs = 0;
+  String        sIssKey;            // čo je nakreslené v texte ISS
+  // Kalendár / meniny
+  LcdText<GFXcanvas16>* pageSpr = nullptr;
+  int           calOffset = 0, calY = 0, calM = 0, calD = 0;
+  uint32_t      lastPage = 0;
+  // Meniny na "Práve hrá" (striedajú sa s číslom stanice)
+  int           playIdx = 0, playTotal = 0;
+  uint8_t       infoPhase = 0;
+  uint32_t      infoSince = 0;
+  String        infoShown;
+  // Šetrič a nočné hodiny (od verzie 8)
+  LcdText<GFXcanvas16>* saverBuf = nullptr;  // 240x240 v PSRAM, vytvorí sa pri prvom šetriči
+  SaverScreen::Info sInfo;
+  String        sWeekday, sDate;             // už prevedené pre displej
+
+  String fit(const char* s, int maxChars);
+
+  void drawAircraftInfo() {
+    AircraftScreen::drawList(tft, W, HEADER_H, aData, airSel, airFirst, C_BG);
+    AircraftScreen::drawDetail(tft, W, H, HEADER_H, aData, airSel, Aircraft::radiusKm(),
+                               fit(wPlace.c_str(), (W - 16) / 12).c_str(), C_BG);
+  }
+
+  // Malá ikonka počasia + teplota vľavo v hlavičke obrazovky "Práve hrá"
+  void drawBadge() {
+    tft.fillRect(0, 0, 140, HEADER_H, C_HEADER);
+    if (!wData.valid) {
+      tft.setTextSize(2);
+      tft.setTextColor(C_ACCENT);
+      tft.setCursor(6, 5);
+      tft.print(LcdFont::tr("RÁDIO"));
+      return;
+    }
+    WeatherIcons::draw(tft, wData.code, wData.isDay, 15, 13, 26, 0, C_HEADER);
+    WeatherScreen::printTemp(tft, 32, 6, 2, (int)lroundf(wData.temp), C_TEXT);
+  }
+
+  void drawHeader(const char* title) {
+    tft.fillRect(0, 0, W, HEADER_H, C_HEADER);
+    tft.setTextSize(2);
+    tft.setTextColor(C_ACCENT);
+    tft.setCursor(6, 5);
+    tft.print(toLcd(title));
+    lastConn = -1;            // vynúti prekreslenie WiFi ikonky
+    lastClock = "";           // aj hodín
+    lastDate = "";
+  }
+
+  void drawClock(const String& hhmm) {
+    int x = W - 26 - 8 - 60;
+    tft.fillRect(x, 0, 62, HEADER_H, C_HEADER);
+    tft.setTextSize(2);
+    tft.setTextColor(C_TEXT, C_HEADER);
+    tft.setCursor(x, 5);
+    tft.print(hhmm);
+  }
+
+  void drawDate(const String& date);
+
+  void paintClock() {
+    if (view == View::Other || view == View::Saver || view == View::Night) return;
+    if (lastClock != knownClock) { lastClock = knownClock; drawClock(lastClock); }
+    if (view == View::Playing && lastDate != knownDate) { lastDate = knownDate; drawDate(lastDate); }
+  }
+
+  void drawDate(const String& dateUtf8) {
+    String date = toLcd(dateUtf8);
+    int y = HEADER_H + 10;
+    tft.fillRect(114, y - 3, W - 114, 11, C_BG);
+    tft.setTextSize(1);
+    tft.setTextColor(C_DIM, C_BG);
+    tft.setCursor(W - 10 - (int)date.length() * 6, y);
+    tft.print(date);
+  }
+
+  // Ľavý horný riadok "Práve hrá": číslo stanice / meniny / sviatok (strieda sa)
+  void drawInfoLine(bool force) {
+    if (view != View::Playing) return;
+    int y, m, d;
+    String txt;
+    uint16_t col = C_DIM;
+    bool have = Clock::today(y, m, d);
+    const char* nm = have ? Namedays::names(y, m, d) : "";
+    Namedays::Holiday h = have ? Namedays::holiday(y, m, d) : Namedays::Holiday();
+    uint8_t phases = 1 + (*nm ? 1 : 0) + (h.kind ? 1 : 0);
+    if (!force && millis() - infoSince > 5000) { infoPhase++; infoSince = millis(); }
+    uint8_t p = infoPhase % phases;
+    if (p == 0) txt = "Stanica " + String(playIdx + 1) + " / " + String(playTotal);
+    else if (p == 1 && *nm) { txt = String("Meniny: ") + nm; col = C_ACCENT; }
+    else { txt = h.shortName; col = h.kind == Namedays::DAY_OFF ? 0xF9A6 : C_ACCENT; }
+    txt = fit(txt.c_str(), 17);               // vpravo je dátum (max. 19 znakov)
+    String key = txt + String(col);
+    if (!force && key == infoShown) return;
+    infoShown = key;
+    tft.fillRect(0, HEADER_H + 7, 114, 11, C_BG);
+    tft.setTextSize(1);
+    tft.setTextColor(col, C_BG);
+    tft.setCursor(10, HEADER_H + 10);
+    tft.print(txt);
+  }
+
+  void drawWifiIcon(int rssi, bool conn) {
+    int x = W - 26, y = 4;
+    tft.fillRect(x, y, 22, 18, C_HEADER);
+    int bars = !conn ? 0 : rssi > -55 ? 4 : rssi > -65 ? 3 : rssi > -75 ? 2 : 1;
+    for (int i = 0; i < 4; i++) {
+      int h = 4 + i * 4;
+      tft.fillRect(x + i * 5, y + 18 - h, 4, h, i < bars ? C_OK : C_DIM);
+    }
+  }
+
+  // Skráti text tak, aby sa zmestil do maxChars znakov
+  String fit(const char* s, int maxChars) {
+    String t = toLcd(s);
+    if ((int)t.length() > maxChars) t = t.substring(0, maxChars - 1) + "~";
+    return t;
+  }
+
+  void drawRow(int index, bool selected, bool playing) {
+    int r = index - listTop;
+    if (r < 0 || r >= rows) return;
+    int y = HEADER_H + 4 + r * ROW_H;
+    uint16_t bg = selected ? C_SEL_BG : C_BG;
+    tft.fillRect(0, y, W, ROW_H, bg);
+    if (selected) tft.fillRect(0, y, 4, ROW_H, C_ACCENT);
+
+    tft.setTextSize(2);
+    tft.setTextColor(playing ? C_ACCENT : C_TEXT, bg);
+    tft.setCursor(12, y + 9);
+    int maxChars = (W - 40) / 12;
+    tft.print(fit(Stations::get(index).name.c_str(), maxChars));
+    if (playing) {               // malý "play" trojuholník
+      int tx = W - 22, ty = y + 10;
+      tft.fillTriangle(tx, ty, tx, ty + 14, tx + 12, ty + 7, C_ACCENT);
+    }
+  }
+
+  void drawScrollbar() {
+    int total = Stations::count();
+    if (total <= rows) return;
+    int top = HEADER_H + 4, h = rows * ROW_H;
+    tft.fillRect(W - 3, top, 3, h, C_HEADER);
+    int barH = max(10, h * rows / total);
+    int barY = top + (h - barH) * listTop / (total - rows);
+    tft.fillRect(W - 3, barY, 3, barH, C_DIM);
+  }
+
+  int sleepMin = -1;            // uspávanie: zostávajúce minúty (-1 = vypnuté)
+  uint8_t shownVol = 0;
+
+  void drawVolume(uint8_t vol) {
+    shownVol = vol;
+    int x = 10, y = H - 34, w = W - 20, h = 14;
+    tft.fillRect(0, y - 16, W, 34, C_BG);
+    tft.setTextSize(1);
+    tft.setTextColor(C_DIM, C_BG);
+    tft.setCursor(x, y - 12);
+    tft.print(LcdFont::tr("Hlasitosť "));
+    tft.printf("%2u/%u", vol, VOLUME_MAX);
+    if (sleepMin >= 0) {                  // vpravo: odpočet uspávania
+      char t[28];
+      snprintf(t, sizeof(t), "Uspávanie %d min", sleepMin);
+      const char* lt = LcdFont::tr(t);
+      tft.setTextColor(C_ACCENT, C_BG);
+      tft.setCursor(W - 10 - (int)strlen(lt) * 6, y - 12);
+      tft.print(lt);
+    }
+    tft.drawRect(x, y, w, h, C_DIM);
+    int fill = (w - 4) * vol / VOLUME_MAX;
+    tft.fillRect(x + 2, y + 2, fill, h - 4, C_ACCENT);
+  }
+
+  // Rozdelí text na riadky po slovách
+  int wrap(const String& t, int perLine, String* out, int maxLines) {
+    int n = 0;
+    String rest = t;
+    rest.trim();
+    while (rest.length() && n < maxLines) {
+      if ((int)rest.length() <= perLine) { out[n++] = rest; break; }
+      int cut = rest.lastIndexOf(' ', perLine);
+      if (cut <= 0) cut = perLine;
+      out[n++] = rest.substring(0, cut);
+      rest = rest.substring(cut);
+      rest.trim();
+      if (n == maxLines && rest.length()) {
+        String& l = out[n - 1];
+        if ((int)l.length() >= perLine) l = l.substring(0, perLine - 1);
+        l += "~";
+      }
+    }
+    return n;
+  }
+
+  // Názov skladby: veľkým písmom (2 riadky), ak sa zmestí, inak malým (4 riadky)
+  void drawTitle(const char* title) {
+    const int y = HEADER_H + 88, h = 64;
+    tft.fillRect(0, y, W, h, C_BG);
+    String t = toLcd(title);
+    t.trim();
+    if (!t.length()) return;
+    String lines[4];
+    int per2 = (W - 20) / 12;
+    if ((int)t.length() <= per2 * 2 && wrap(t, per2, lines, 3) <= 2) {
+      int n = wrap(t, per2, lines, 2);
+      tft.setTextSize(2);
+      tft.setTextColor(C_TEXT, C_BG);
+      for (int i = 0; i < n; i++) { tft.setCursor(10, y + 6 + i * 22); tft.print(lines[i]); }
+    } else {
+      int n = wrap(t, (W - 20) / 6, lines, 4);
+      tft.setTextSize(1);
+      tft.setTextColor(C_TEXT, C_BG);
+      for (int i = 0; i < n; i++) { tft.setCursor(10, y + 6 + i * 14); tft.print(lines[i]); }
+    }
+  }
+
+  void drawState(bool playing) {
+    int y = HEADER_H + 64;
+    tft.fillRect(0, y, W, 18, C_BG);
+    tft.setTextSize(1);
+    tft.setTextColor(playing ? C_OK : C_DIM, C_BG);
+    tft.setCursor(10, y + 4);
+    tft.print(LcdFont::tr(playing ? "> HRÁ" : "|| ZASTAVENÉ"));
+    if (address.length()) {             // adresa webovej stránky vpravo
+      tft.setTextColor(C_DIM, C_BG);
+      tft.setCursor(W - 10 - (int)address.length() * 6, y + 4);
+      tft.print(address);
+    }
+  }
+}
+
+namespace {
+  // čas, dátum a počasie pre šetrič / nočné hodiny
+  void buildSaverInfo() {
+    SaverScreen::Info& in = sInfo;
+    in.timeOk = Clock::valid();
+    if (in.timeOk) {
+      time_t now = time(nullptr);
+      struct tm lt;
+      localtime_r(&now, &lt);
+      in.hh = lt.tm_hour; in.mm = lt.tm_min; in.ss = lt.tm_sec;
+      String ds = toLcd(Clock::dateStr());     // "Štvrtok 3.12.2026" -> prevedené raz
+      int sp = ds.indexOf(' ');
+      sWeekday = sp > 0 ? ds.substring(0, sp) : ds;
+      String d = sp > 0 ? ds.substring(sp + 1) : String("");
+      int dot2 = d.indexOf('.', d.indexOf('.') + 1);   // bez roka: "3.12."
+      sDate = dot2 > 0 ? d.substring(0, dot2 + 1) : d;
+      static uint32_t moonMs = 0;
+      if (!moonMs || millis() - moonMs > 600000) {      // fáza Mesiaca stačí raz za 10 min
+        moonMs = millis();
+        in.moonElong = Astro::moon(now).elong;
+      }
+    } else {
+      sWeekday = "";
+      sDate = "";
+    }
+    in.weekday = sWeekday.c_str();
+    in.date = sDate.c_str();
+    in.hasTemp = wData.valid;
+    in.temp = wData.valid ? (int)lroundf(wData.temp) : 0;
+    in.wcode = wData.code;
+    in.isDay = wData.isDay;
+    int lvl = SaverScreen::snowLevel(wData.code);
+    in.snow = lvl ? lvl : 2;
+  }
+
+  void pushSaver(GFXcanvas16& b, int y0, int rows) {
+    tft.drawRGBBitmap(0, y0, b.getBuffer() + y0 * b.width(), b.width(), rows);
+  }
+}
+
+namespace SaverScreen { extern void (*push)(GFXcanvas16& buf, int y0, int rows); }
+
+namespace UI {
+
+void begin() {
+  pinMode(PIN_TFT_BL, OUTPUT);
+  setBacklight(0);
+
+  SPI.begin(PIN_TFT_SCLK, -1, PIN_TFT_MOSI, PIN_TFT_CS);
+  tft.init(TFT_WIDTH, TFT_HEIGHT, TFT_SPI_MODE);
+  tft.setSPISpeed(TFT_SPI_FREQ);
+  tft.setRotation(TFT_ROTATION);
+  tft.fillScreen(C_BG);
+  W = tft.width();
+  H = tft.height();
+  rows = (H - HEADER_H - 8) / ROW_H;
+
+  auto mk = [](int w, int h) -> LcdText<GFXcanvas16>* {
+    auto* c = new LcdText<GFXcanvas16>(w, h);
+    if (!c->getBuffer()) { delete c; c = nullptr; }          // málo pamäte
+    return c;
+  };
+  sprite  = mk(WeatherScreen::ICON_W, WeatherScreen::ICON_H);
+  radar   = mk(AircraftScreen::RADAR, AircraftScreen::RADAR);
+  moonSpr = mk(SpaceScreen::MOON, SpaceScreen::MOON);
+  skySpr  = mk(SpaceScreen::SKY, SpaceScreen::SKY);
+  pageSpr = mk(CalendarScreen::PAGE_W, CalendarScreen::PAGE_H);
+
+  setBacklight(255);
+}
+
+void setBacklight(uint8_t level) { analogWrite(PIN_TFT_BL, level); }
+
+void setRotation(uint8_t r) {
+  tft.setRotation(r & 3);
+  W = tft.width();
+  H = tft.height();
+  rows = (H - HEADER_H - 8) / ROW_H;
+  listTop = 0;
+  tft.fillScreen(C_BG);
+}
+
+static bool   updShown = false;         // obrazovka aktualizácie je nakreslená
+static int    updPct = -1;
+static String updL1, updL2;
+
+void showUpdate(const char* line1, const char* line2, int pct) {
+  const int bx = 14, by = 128, bw = W - 28, bh = 22;
+  if (view != View::Other || !updShown) {
+    view = View::Other;
+    updShown = true;
+    tft.fillScreen(C_BG);
+    drawHeader("AKTUALIZÁCIA");
+    updPct = -1;
+    updL1 = updL2 = "\x01";
+  }
+  if (updL1 != line1 || updL2 != line2) {
+    updL1 = line1;
+    updL2 = line2;
+    tft.fillRect(0, HEADER_H + 1, W, (pct < 0 ? H : by - 2) - HEADER_H - 1, C_BG);
+    if (pct < 0) updPct = -1;            // pruh je zmazaný
+    tft.setTextSize(2);
+    tft.setTextColor(pct < 0 && strcmp(line1, "Chyba") == 0 ? 0xF9A6 : C_TEXT);
+    tft.setCursor(10, 56);
+    tft.print(fit(line1, (W - 20) / 12));
+    tft.setTextColor(pct < 0 ? C_TEXT : C_DIM);
+    // druhý riadok (napr. popis chyby) zalom po slovách, max. 5 riadkov
+    String t = toLcd(line2);
+    const int maxC = (W - 20) / 12;
+    int y = 86;
+    for (int ln = 0; ln < 5 && t.length(); ln++, y += 22) {
+      int cut = t.length();
+      if (cut > maxC) {
+        cut = t.lastIndexOf(' ', maxC);
+        if (cut <= 0) cut = maxC;
+      }
+      tft.setCursor(10, y);
+      tft.print(t.substring(0, cut));
+      t = t.substring(cut);
+      t.trim();
+    }
+  }
+  if (pct < 0) {                         // bez pruhu (chyba / reštart)
+    updPct = -2;
+    return;
+  }
+  pct = constrain(pct, 0, 100);
+  if (updPct < 0) {                      // rámik pruhu
+    tft.fillRect(0, by - 2, W, H - by + 2, C_BG);
+    tft.drawRoundRect(bx, by, bw, bh, 5, C_DIM);
+    updPct = 0;
+  }
+  if (pct < updPct) {                    // nové nahrávanie – vyprázdni pruh
+    tft.fillRect(bx + 2, by + 2, bw - 4, bh - 4, C_BG);
+  }
+  int fillW = (bw - 4) * pct / 100;
+  if (fillW > 0) tft.fillRect(bx + 2, by + 2, fillW, bh - 4, pct >= 100 ? C_OK : C_ACCENT);
+  updPct = pct;
+  char t[8];
+  snprintf(t, sizeof(t), "%d %%", pct);
+  tft.fillRect(0, by + bh + 10, W, 32, C_BG);
+  tft.setTextSize(4);
+  tft.setTextColor(pct >= 100 ? C_OK : C_ACCENT);
+  tft.setCursor((W - (int)strlen(t) * 24) / 2, by + bh + 12);
+  tft.print(t);
+  tft.setTextSize(1);
+  tft.setTextColor(C_DIM);
+  tft.setCursor(10, H - 14);
+  tft.print(LcdFont::tr("Nevypínaj rádio, kým nie je hotovo."));
+}
+
+void showMessage(const char* line1, const char* line2) {
+  view = View::Other;
+  updShown = false;
+  tft.fillScreen(C_BG);
+  drawHeader("RÁDIO");
+  tft.setTextSize(2);
+  tft.setTextColor(C_TEXT);
+  tft.setCursor(10, H / 2 - 20);
+  tft.print(fit(line1, (W - 20) / 12));
+  tft.setTextColor(C_DIM);
+  tft.setCursor(10, H / 2 + 6);
+  tft.print(fit(line2, (W - 20) / 12));
+}
+
+void showList(int selected, int playing) {
+  view = View::List;
+  tft.fillScreen(C_BG);
+  drawHeader("STANICE");
+  if (selected < listTop) listTop = selected;
+  if (selected >= listTop + rows) listTop = selected - rows + 1;
+  int total = Stations::count();
+  for (int i = listTop; i < min(total, listTop + rows); i++)
+    drawRow(i, i == selected, i == playing);
+  drawScrollbar();
+  lastSel = selected;
+  lastPlay = playing;
+  paintClock();
+}
+
+void updateList(int selected, int playing) {
+  int oldTop = listTop;
+  if (selected < listTop) listTop = selected;
+  if (selected >= listTop + rows) listTop = selected - rows + 1;
+
+  if (listTop != oldTop) {          // posun – prekresli všetky riadky
+    int total = Stations::count();
+    tft.fillRect(0, HEADER_H, W, H - HEADER_H, C_BG);
+    for (int i = listTop; i < min(total, listTop + rows); i++)
+      drawRow(i, i == selected, i == playing);
+    drawScrollbar();
+  } else {
+    if (lastSel != selected) {
+      drawRow(lastSel, false, lastSel == playing);
+      drawRow(selected, true, selected == playing);
+    }
+    if (lastPlay != playing) {
+      drawRow(lastPlay, lastPlay == selected, false);
+      drawRow(playing, playing == selected, true);
+    }
+  }
+  lastSel = selected;
+  lastPlay = playing;
+}
+
+void showPlaying(const char* stationUtf8, int index, int total,
+                 const char* title, uint8_t volume, bool playing) {
+  String stationAscii = toLcd(stationUtf8);
+  const char* station = stationAscii.c_str();
+  view = View::Playing;
+  lastPlaying = playing;
+  tft.fillScreen(C_BG);
+  drawHeader("");
+  drawBadge();
+
+  playIdx = index;
+  playTotal = total;
+  infoPhase = 0;                          // najprv číslo stanice
+  infoSince = millis();
+  drawInfoLine(true);
+
+  // Názov stanice: veľké písmo, ak sa zmestí, inak menšie na 2 riadky
+  tft.setTextColor(C_ACCENT);
+  int len = strlen(station);
+  if (len * 18 <= W - 20) {
+    tft.setTextSize(3);
+    tft.setCursor(10, HEADER_H + 30);
+    tft.print(station);
+  } else {
+    int per = (W - 20) / 12;            // znakov na riadok pri veľkosti 2
+    String s(station), l1 = s, l2 = "";
+    if (len > per) {                     // zalom na poslednej medzere
+      int cut = s.lastIndexOf(' ', per);
+      if (cut <= 0) cut = per;
+      l1 = s.substring(0, cut);
+      l2 = s.substring(cut);
+      l2.trim();
+    }
+    tft.setTextSize(2);
+    tft.setCursor(10, HEADER_H + 26);
+    tft.print(l1);
+    if (l2.length()) {
+      tft.setCursor(10, HEADER_H + 46);
+      if ((int)l2.length() > per) l2 = l2.substring(0, per - 1) + "~";   // už prevedené
+      tft.print(l2);
+    }
+  }
+
+  drawState(playing);
+  drawTitle(title);
+  drawVolume(volume);
+  paintClock();
+}
+
+void updateVolume(uint8_t v)        { if (view == View::Playing) drawVolume(v); }
+
+void updateSleep(int minutes) {
+  if (minutes == sleepMin) return;
+  sleepMin = minutes;
+  if (view == View::Playing) drawVolume(shownVol);
+}
+
+// ---------------- Menu (dlhé stlačenie na "Práve hrá") ----------------
+static const char* const* menuItems = nullptr;
+static int menuN = 0, menuSel = 0;
+static const int MENU_ROW = 26;
+
+static void drawMenuRow(int i) {
+  int y = HEADER_H + 6 + i * MENU_ROW;
+  bool sel = i == menuSel;
+  uint16_t bg = sel ? C_SEL_BG : C_BG;
+  tft.fillRect(0, y, W, MENU_ROW, bg);
+  if (sel) tft.fillRect(0, y, 4, MENU_ROW, C_ACCENT);
+  tft.setTextSize(2);
+  tft.setTextColor(sel ? C_TEXT : C_DIM, bg);
+  tft.setCursor(12, y + 5);
+  tft.print(fit(menuItems[i], (W - 20) / 12));
+}
+
+void showMenu(const char* title, const char* const* items, int n, int sel) {
+  view = View::Menu;
+  menuItems = items;
+  menuN = n;
+  menuSel = sel;
+  tft.fillScreen(C_BG);
+  drawHeader(title);
+  int maxRows = (H - HEADER_H - 6) / MENU_ROW;
+  if (menuN > maxRows) menuN = maxRows;
+  for (int i = 0; i < menuN; i++) drawMenuRow(i);
+  paintClock();
+}
+
+void menuSelect(int sel) {
+  if (view != View::Menu || sel == menuSel || sel < 0 || sel >= menuN) return;
+  int old = menuSel;
+  menuSel = sel;
+  drawMenuRow(old);
+  drawMenuRow(sel);
+}
+void updateTitle(const char* title) { if (view == View::Playing) drawTitle(title); }
+void updateState(bool playing) {
+  lastPlaying = playing;
+  if (view == View::Playing) drawState(playing);
+}
+
+void setWeather(const Weather::Data& d, const char* placeUtf8) {
+  wData = d;
+  wPlace = placeUtf8;                    // fit() ho prevedie pre displej (len raz!)
+  if (view == View::Playing) drawBadge();
+  if (view == View::Aircraft) drawAircraftInfo();   // názov miesta
+  if (view == View::Weather) showWeather();
+}
+
+void showWeather() {
+  view = View::Weather;
+  tft.fillScreen(C_BG);
+  drawHeader("POČASIE");
+  String desc = toLcd(Weather::describe(wData.code));
+  WeatherScreen::drawStatic(tft, W, HEADER_H, wData, fit(wPlace.c_str(), W / 6 - 2).c_str(),
+                            desc.c_str(), C_BG);
+  paintClock();
+  lastFrame = 0;
+  animateWeather();
+}
+
+void animateWeather() {
+  if (view != View::Weather || !sprite) return;
+  uint32_t now = millis();
+  if (lastFrame && now - lastFrame < 1000 / WEATHER_FPS) return;
+  lastFrame = now;
+  WeatherScreen::drawIconFrame(*sprite, wData, now, C_BG);
+  tft.drawRGBBitmap(WeatherScreen::ICON_X, WeatherScreen::iconY(HEADER_H),
+                    sprite->getBuffer(), sprite->width(), sprite->height());
+}
+
+void setAircraft(const Aircraft::Data& d) {
+  aData = d;
+  int found = -1;                       // nájdi naposledy vybrané lietadlo
+  for (int i = 0; i < aData.count && airSelHex[0]; i++)
+    if (!strcmp(aData.p[i].hex, airSelHex)) { found = i; break; }
+  airSel = found >= 0 ? found : 0;
+  if (airSel < aData.count) strlcpy(airSelHex, aData.p[airSel].hex, sizeof(airSelHex));
+  if (view == View::Aircraft) drawAircraftInfo();
+}
+
+void showAircraft() {
+  view = View::Aircraft;
+  tft.fillScreen(C_BG);
+  drawHeader("LIETADLÁ");
+  airFirst = 0;
+  airSel = 0;                           // začni najbližším
+  if (aData.count) strlcpy(airSelHex, aData.p[0].hex, sizeof(airSelHex));
+  drawAircraftInfo();
+  paintClock();
+  lastRadar = 0;
+  animateAircraft();
+}
+
+void aircraftSelect(int delta) {
+  if (view != View::Aircraft || aData.count == 0) return;
+  int n = aData.count;
+  airSel = ((airSel + delta) % n + n) % n;   // dokola
+  strlcpy(airSelHex, aData.p[airSel].hex, sizeof(airSelHex));
+  drawAircraftInfo();
+  lastRadar = 0;
+  animateAircraft();
+}
+
+void animateAircraft() {
+  if (view != View::Aircraft || !radar) return;
+  uint32_t now = millis();
+  if (lastRadar && now - lastRadar < 1000 / AIR_FPS) return;
+  lastRadar = now;
+  AircraftScreen::drawRadar(*radar, aData, airSel, now, Aircraft::radiusKm(), C_BG);
+  tft.drawRGBBitmap(0, AircraftScreen::radarY(HEADER_H), radar->getBuffer(),
+                    radar->width(), radar->height());
+}
+
+void setAddress(const char* ip) {
+  address = ip;
+  if (view == View::Playing) drawState(lastPlaying);
+}
+
+void updateClock(const char* hhmm, const char* date) {
+  knownClock = hhmm;
+  knownDate = date;
+  paintClock();
+  drawInfoLine(false);
+  tickSpace();
+  tickCalendar();
+  if (view == View::Saver || view == View::Night) {
+    buildSaverInfo();
+    if (view == View::Night) SaverScreen::nightTick(tft, sInfo);
+  }
+}
+
+void showEncoderTest(bool clk, bool dt, bool sw, long raw, long clicks, const char* last) {
+  static bool first = true;
+  view = View::Other;
+  if (first) {
+    tft.fillScreen(C_BG);
+    drawHeader("TEST ENKODÉRA");
+    first = false;
+  }
+  tft.setTextSize(2);
+  int y = HEADER_H + 12;
+  auto line = [&](const char* label, const String& val, uint16_t col) {
+    tft.setTextColor(C_DIM, C_BG);
+    tft.setCursor(10, y); tft.print(LcdFont::tr(label));
+    tft.fillRect(110, y, W - 110, 16, C_BG);
+    tft.setTextColor(col, C_BG);
+    tft.setCursor(110, y); tft.print(LcdFont::tr(val.c_str()));
+    y += 26;
+  };
+  line("CLK", clk ? "1" : "0", clk ? C_OK : C_ACCENT);
+  line("DT",  dt  ? "1" : "0", dt  ? C_OK : C_ACCENT);
+  line("SW",  sw  ? "1 (pustené)" : "0 (stlač.)", sw ? C_OK : C_ACCENT);
+  line("kroky", String(raw), C_TEXT);
+  line("cvaky", String(clicks), C_TEXT);
+  line("tlač.", String(last), C_TEXT);
+}
+
+void updateWifi(int rssi, bool conn) {
+  if (view == View::Saver || view == View::Night) { lastConn = -1; return; }   // bez hlavičky
+  int bucket = rssi / 10;
+  if ((int)conn == lastConn && bucket == lastRssi) return;
+  lastConn = conn;
+  lastRssi = bucket;
+  drawWifiIcon(rssi, conn);
+}
+
+
+// ---------------- Vesmír ----------------
+static void buildSky(bool full) {
+  SpaceScreen::View& v = sView;
+  time_t now = time(nullptr);
+  v.now = now;
+  v.timeOk = Clock::valid();
+  if (!v.timeOk) return;
+  double lat = Weather::lat(), lon = Weather::lon();
+  if (full || !sBuiltMs || millis() - sBuiltMs > 60000) {          // Slnko a Mesiac raz za minútu
+    sBuiltMs = millis();
+    v.moon = Astro::moon(now);
+    v.nextNew = Astro::nextPhase(now, 0);
+    v.nextFull = Astro::nextPhase(now, 2);
+    struct tm lt;
+    localtime_r(&now, &lt);
+    lt.tm_hour = 0; lt.tm_min = 0; lt.tm_sec = 0; lt.tm_isdst = -1;
+    time_t a = mktime(&lt);
+    lt.tm_mday++; lt.tm_isdst = -1;
+    time_t b = mktime(&lt);
+    lt.tm_mday++; lt.tm_isdst = -1;
+    time_t c = mktime(&lt);
+    v.sun = Astro::sunDay(a, b, lat, lon);
+    v.sunTomorrow = Astro::sunDay(b, c, lat, lon);
+  }
+  v.sunEl = Astro::sunElevation(now, lat, lon);
+
+  static Iss::Data d;                    // ~1 kB – nie na zásobníku
+  Iss::get(d);
+  sIssGen = d.gen;
+  v.tle = d.tle;
+  v.error = d.error;
+  int first = 0;
+  while (first < d.count && d.pass[first].los < now) first++;   // už skončené vynechaj
+  v.passCount = d.count - first;
+  if (sPassSel >= v.passCount) sPassSel = 0;
+  v.passIdx = sPassSel;
+  if (v.passCount) v.pass = d.pass[first + sPassSel];
+  v.live = false;
+  if (v.passCount && sPassSel == 0 && now >= v.pass.aos && now <= v.pass.los &&
+      Iss::look(now, v.look) && v.look.el > -1)
+    v.live = true;
+}
+
+static void drawIssText(bool force) {
+  const SpaceScreen::View& v = sView;
+  String key;
+  if (v.live) key = "L" + String((int)lround(v.look.el)) + SpaceScreen::compass(v.look.az) +
+                    String((long)(v.pass.los - v.now) / 60) + (v.look.sunlit ? "s" : "t");
+  else key = String(v.tle) + String(v.error) + String(v.passCount) + "/" + String(v.passIdx) +
+             "/" + String((long)v.pass.aos) + "/" +
+             String((long)(v.pass.aos - v.now) / 60);
+  if (!force && key == sIssKey) return;
+  sIssKey = key;
+  SpaceScreen::drawIss(tft, W, H, HEADER_H, v, C_BG);
+}
+
+void showSpace() {
+  view = View::Space;
+  tft.fillScreen(C_BG);
+  drawHeader("VESMÍR");
+  sPassSel = 0;
+  buildSky(true);
+  SpaceScreen::drawStatic(tft, W, HEADER_H, sView, C_BG);
+  drawIssText(true);
+  paintClock();
+  lastMoonFrame = lastSkyFrame = 0;
+  animateSpace();
+}
+
+void spaceSelect(int delta) {
+  if (view != View::Space || sView.passCount <= 1) return;
+  int n = sView.passCount;
+  sPassSel = ((sPassSel + delta) % n + n) % n;
+  buildSky(false);
+  drawIssText(true);
+  lastSkyFrame = 0;
+}
+
+void tickSpace() {
+  if (view != View::Space) return;
+  uint32_t old = sBuiltMs, oldGen = sIssGen;
+  bool wasOk = sView.timeOk;
+  buildSky(false);
+  if (sBuiltMs != old || wasOk != sView.timeOk) {     // nové údaje o Slnku a Mesiaci
+    tft.fillRect(SpaceScreen::MOON, HEADER_H, W - SpaceScreen::MOON, 102, C_BG);
+    SpaceScreen::drawStatic(tft, W, HEADER_H, sView, C_BG);
+  }
+  drawIssText(sIssGen != oldGen);
+}
+
+void animateSpace() {
+  if (view != View::Space) return;
+  uint32_t now = millis();
+  if (moonSpr && (!lastMoonFrame || now - lastMoonFrame >= 1000 / SPACE_FPS)) {
+    lastMoonFrame = now;
+    SpaceScreen::drawMoonFrame(*moonSpr, sView, now, C_BG);
+    tft.drawRGBBitmap(0, SpaceScreen::moonY(HEADER_H), moonSpr->getBuffer(),
+                      moonSpr->width(), moonSpr->height());
+  }
+  if (skySpr && (!lastSkyFrame || now - lastSkyFrame >= 1000 / SPACE_FPS)) {
+    lastSkyFrame = now;
+    static uint32_t lastLook = 0;
+    if (sView.live && now - lastLook > 500) {                // poloha ISS 2x za sekundu
+      lastLook = now;
+      Iss::look(time(nullptr), sView.look);
+    }
+    SpaceScreen::drawSkyFrame(*skySpr, sView, now, C_BG);
+    tft.drawRGBBitmap(SpaceScreen::skyX(), SpaceScreen::skyY(HEADER_H), skySpr->getBuffer(),
+                      skySpr->width(), skySpr->height());
+  }
+}
+
+// ---------------- Meniny / kalendár ----------------
+static void drawCalendarBody() {
+  tft.fillRect(0, HEADER_H, W, H - HEADER_H, C_BG);
+  if (!Clock::today(calY, calM, calD)) {
+    tft.setTextSize(2);
+    tft.setTextColor(C_TEXT);
+    tft.setCursor(10, H / 2 - 10);
+    tft.print(toLcd("Čakám na čas..."));
+    return;
+  }
+  CalendarScreen::drawStatic(tft, W, H, HEADER_H, calY, calM, calD, calOffset, C_BG);
+  lastPage = 0;
+  animateCalendar();
+}
+
+void showCalendar() {
+  view = View::Calendar;
+  calOffset = 0;
+  tft.fillScreen(C_BG);
+  drawHeader("MENINY");
+  paintClock();
+  drawCalendarBody();
+}
+
+void calendarScroll(int delta) {
+  if (view != View::Calendar) return;
+  calOffset = constrain(calOffset + delta, -366, 366);
+  drawCalendarBody();
+}
+
+void tickCalendar() {
+  if (view != View::Calendar) return;
+  int y, m, d;
+  if (Clock::today(y, m, d) && (y != calY || m != calM || d != calD)) drawCalendarBody();  // polnoc
+}
+
+void animateCalendar() {
+  if (view != View::Calendar || !pageSpr || !calY) return;
+  uint32_t now = millis();
+  if (lastPage && now - lastPage < 1000 / CAL_FPS) return;
+  lastPage = now;
+  CalendarScreen::drawPageFrame(*pageSpr, calY, calM, calD, calOffset, now, C_BG);
+  tft.drawRGBBitmap(CalendarScreen::pageX(), CalendarScreen::pageY(HEADER_H), pageSpr->getBuffer(),
+                    pageSpr->width(), pageSpr->height());
+}
+
+}
+
+// ---------------- Šetrič obrazovky a nočné hodiny (od verzie 8) ----------------
+namespace UI {
+
+bool showSaver(uint8_t kind) {
+  if (kind < SaverScreen::SNOW || kind > SaverScreen::ANALOG) return false;
+  if (!saverBuf) {
+    saverBuf = new LcdText<GFXcanvas16>(W, H);
+    if (!saverBuf->getBuffer()) {             // málo pamäte
+      delete saverBuf;
+      saverBuf = nullptr;
+      Serial.println("[setric] malo pamate");
+      return false;
+    }
+  }
+  SaverScreen::push = pushSaver;
+  view = View::Saver;
+  buildSaverInfo();
+  SaverScreen::start(tft, *saverBuf, (SaverScreen::Kind)kind, sInfo, millis());
+  return true;
+}
+
+void animateSaver() {
+  if (view != View::Saver || !saverBuf) return;
+  SaverScreen::frame(tft, *saverBuf, sInfo, millis());
+}
+
+void showNight() {
+  view = View::Night;
+  buildSaverInfo();
+  SaverScreen::nightStart(tft, W, H, sInfo);
+}
+
+}

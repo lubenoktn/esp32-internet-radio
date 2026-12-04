@@ -1,0 +1,71 @@
+#pragma once
+#include <Arduino.h>
+#include "weather.h"
+#include "aircraft.h"
+
+namespace UI {
+  void begin();
+  void setBacklight(uint8_t level);          // 0..255
+  void setRotation(uint8_t r);               // 0..3 (po 90°), potom prekresli obrazovku
+
+  void showMessage(const char* line1, const char* line2 = "");
+
+  // Aktualizácia firmvéru: nadpis, druhý riadok a priebeh 0..100 (-1 = bez pruhu)
+  void showUpdate(const char* line1, const char* line2, int pct);
+
+  // Zoznam staníc
+  void showList(int selected, int playing);  // celé prekreslenie
+  void updateList(int selected, int playing);// len zmenené riadky
+
+  // Obrazovka "Práve hrá"
+  void showPlaying(const char* station, int index, int total,
+                   const char* title, uint8_t volume, bool playing);
+  void updateVolume(uint8_t volume);
+  void updateTitle(const char* title);
+  void updateState(bool playing);
+  void updateSleep(int minutes);             // odpočet uspávania (-1 = vypnuté)
+
+  // Menu (dlhé stlačenie na "Práve hrá"): položky ostávajú platné, kým je menu zobrazené
+  void showMenu(const char* title, const char* const* items, int n, int sel);
+  void menuSelect(int sel);
+
+  // Testovacia obrazovka enkodéra
+  void showEncoderTest(bool clk, bool dt, bool sw, long raw, long clicks, const char* last);
+
+  void updateWifi(int rssi, bool connected); // ikonka v hlavičke
+
+  // Hodiny v hlavičke + dátum na obrazovke "Práve hrá"
+  void updateClock(const char* hhmm, const char* date);
+  // Adresa webovej stránky (IP) – zobrazí sa na obrazovke "Práve hrá"
+  void setAddress(const char* ip);
+
+  // Počasie
+  void setWeather(const Weather::Data& d, const char* placeUtf8); // nové údaje
+  void showWeather();          // obrazovka "Počasie"
+  void animateWeather();       // volať v každom loop() – kreslí ďalšiu snímku
+
+  // Lietadlá v okolí
+  void setAircraft(const Aircraft::Data& d);  // nové údaje
+  void showAircraft();         // obrazovka "Lietadlá"
+  void aircraftSelect(int delta);             // otočenie enkodéra = výber lietadla
+  void animateAircraft();      // volať v každom loop() – kreslí radar
+
+  // Vesmír (Mesiac, Slnko, ISS)
+  void showSpace();
+  void spaceSelect(int delta); // otočenie enkodéra = ďalší prelet ISS
+  void animateSpace();         // volať v každom loop()
+  void tickSpace();            // raz za sekundu (volá updateClock)
+
+  // Meniny a sviatky
+  void showCalendar();
+  void calendarScroll(int delta);  // otočenie = listovanie po dňoch
+  void animateCalendar();      // volať v každom loop()
+  void tickCalendar();         // raz za sekundu (volá updateClock)
+
+  // Šetrič obrazovky (od verzie 8): 1 sneh, 2 hviezdy, 3 analógové hodiny.
+  // Vráti false, ak nie je pamäť na sprite.
+  bool showSaver(uint8_t kind);
+  void animateSaver();         // volať v každom loop()
+  // Nočné hodiny: veľké číslice, dátum, teplota (obnovuje updateClock)
+  void showNight();
+}

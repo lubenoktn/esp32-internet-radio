@@ -1,0 +1,109 @@
+# 📻 Internetové rádio s ESP32-S3
+
+Stolové internetové rádio postavené na **ESP32-S3**, malom farebnom displeji 1,3" a jednom otočnom gombíku.
+Okrem staníc ukazuje počasie, lietadlá nad hlavou, prelety ISS, fázu Mesiaca, slovenské meniny a v noci sa samo stlmí na veľké hodiny.
+Celé sa ovláda jedným enkodérom a cez webovú stránku `http://radio.local` z mobilu.
+
+| Počasie | Lietadlá v okolí | Vesmír a meniny | Šetrič a nočný režim |
+|---|---|---|---|
+| ![Počasie](docs/img/pocasie-nahlad.gif) | ![Lietadlá](docs/img/lietadla-nahlad.gif) | ![Vesmír a meniny](docs/img/vesmir-meniny-nahlad.gif) | ![Šetrič](docs/img/setric-nocny-nahlad.gif) |
+
+> **Stav:** firmvér verzia 8. Displej, ovládanie, web, počasie, lietadlá, vesmír, meniny, nočný režim, šetrič a aktualizácia cez WiFi fungujú.
+> **Zvuk zatiaľ nie** – zosilňovač MAX98357A je zapojený a pripravený v kóde, prehrávanie streamov cez I2S je ďalší krok.
+
+## Čo to vie
+
+- **Stanice** – zoznam až 60 staníc, výber gombíkom. Na webe vyhľadávanie v katalógu [radio-browser.info](https://www.radio-browser.info) (desaťtisíce staníc), pridanie jedným klikom, premenovanie, poradie.
+- **Práve hrá** – názov stanice a skladby, čas, dátum, teplota, meniny a sviatok.
+- **Počasie** – [Open-Meteo](https://open-meteo.com) (bez registrácie), animované ikony, predpoveď na 3 dni, miesto si nastavíš na webe.
+- **Lietadlá** – radar s lietadlami v okruhu 10–200 km z verejnej siete ADS-B ([adsb.lol](https://adsb.lol)), farba podľa výšky, detail vybraného lietadla.
+- **Vesmír** – Mesiac v skutočnej fáze, východ a západ Slnka, najbližšie prelety **ISS** (počítané priamo v rádiu modelom SGP4) a či bude stanica vidieť voľným okom.
+- **Meniny a sviatky** – oficiálny slovenský menný kalendár a sviatky SR, bez internetu.
+- **Nočný režim** – od 22:00 do 6:30 sa displej po chvíli stlmí na veľké jantárové hodiny.
+- **Šetrič obrazovky** – padajúci sneh (keď naozaj sneží, sám od seba), hviezdna obloha, analógové hodiny.
+- **Uspávanie** – 15 až 90 minút, na konci sa rádio pomaly stíši.
+- **Aktualizácia cez WiFi** – nový firmvér nahráš z webovej stránky rádia alebo priamo z VS Code. Ak by nová verzia padala, rádio sa samo vráti k predchádzajúcej.
+- **Slovenská diakritika** na displeji (vlastné písmo).
+
+## Hardvér
+
+| Diel | Poznámka |
+|---|---|
+| ESP32-S3 N16R8 (DevKitC-1) | 16 MB flash, 8 MB PSRAM |
+| Displej 1,3" ST7789 240×240 | SPI, modul bez CS pinu (MJ130T-240240) |
+| Rotačný enkodér KY-040 | s tlačidlom |
+| Zosilňovač MAX98357A | I2S, mono, 3 W (zvuk zatiaľ neaktívny) |
+| Reproduktor Ø40 mm, 4–8 Ω | |
+| Plošák 5×7 cm, ženské lišty, káble | |
+
+### Zapojenie
+
+| Diel | Pin modulu | ESP32-S3 |
+|---|---|---|
+| Enkodér KY-040 | CLK / DT / SW | 10 / 11 / 12 |
+| | + / GND | 3V3 / G |
+| Displej ST7789 | SCL / SDA | 18 / 17 |
+| | RES / DC / BLK | 16 / 15 / 7 |
+| | VCC / GND | 3V3 / G |
+| MAX98357A | BCLK / LRC / DIN | 4 / 5 / 6 |
+| | Vin / GND | 5V / G |
+
+Všetky piny sa dajú zmeniť v [`firmware/include/config.h`](firmware/include/config.h).
+
+## Ako to nahrať
+
+1. Nainštaluj **VS Code** a v ňom rozšírenie **PlatformIO IDE**.
+2. Stiahni repozitár (zelené tlačidlo **Code → Download ZIP**) alebo `git clone`.
+3. Vo VS Code **File → Open Folder** → priečinok [`firmware`](firmware). Knižnice sa stiahnu samé.
+4. Pripoj dosku káblom a klikni **Upload** (→).
+5. Na displeji sa objaví „Nastav WiFi“: mobilom sa pripoj k sieti **Radio-Setup**, vyber svoju WiFi a zadaj heslo. Heslo sa ukladá len v pamäti rádia, v kóde nie je.
+6. Otvor `http://radio.local` (alebo IP adresu z displeja) a pridaj si stanice.
+
+Ďalšie verzie už nahráš bez kábla: **Build** → web rádia → záložka **Systém** → `firmware.bin`.
+Podrobný návod, ovládanie a riešenie problémov sú v [firmware/README.md](firmware/README.md).
+
+### Ovládanie gombíkom
+
+| Obrazovka | Otočenie | Klik | Dvojklik | Podržanie |
+|---|---|---|---|---|
+| Práve hrá | hlasitosť | zoznam staníc | počasie | menu (stop, uspávanie) |
+| Počasie | späť | späť | lietadlá | stop / hrať |
+| Lietadlá | výber lietadla | späť | vesmír | stop / hrať |
+| Vesmír | ďalší prelet ISS | späť | meniny | stop / hrať |
+| Meniny | listovanie po dňoch | späť | späť | stop / hrať |
+
+## Krabička
+
+3D tlačená krabička v retro štýle, 150 × 90 × 80 mm. Model je parametrický v OpenSCADe, takže rozmery sa dajú prispôsobiť vlastným dielom.
+Súbory a návod na tlač a montáž sú v [`enclosure/`](enclosure).
+
+![Model krabičky](docs/img/model-A-nahlad.png)
+
+## Štruktúra repozitára
+
+```
+firmware/     PlatformIO projekt (Arduino, ESP32-S3)
+  include/config.h   piny a nastavenia
+  src/               zdrojáky (displej, web, počasie, lietadlá, ISS, ...)
+  lib/sgp4/          výpočet dráhy ISS (SGP4, D. Vallado / python-sgp4)
+  tools/             skripty na generovanie písma a menného kalendára
+enclosure/    krabička: OpenSCAD model a STL súbory
+docs/         obrázky a článok o projekte
+```
+
+## Plány
+
+- 🔊 zvuk cez MAX98357A (prehrávanie MP3/AAC streamov)
+- ⏰ budík so stanicou a postupným zosilnením
+- 🛰️ upozornenie pred viditeľným preletom ISS
+- 🌡️ teplota a vlhkosť v izbe (senzor AHT20)
+- 📱 webová stránka ako appka na ploche mobilu
+
+## Ako vzniklo
+
+Krátky príbeh projektu: [docs/clanok.md](docs/clanok.md).
+
+## Licencia
+
+[MIT](LICENSE). Knižnica SGP4 v `firmware/lib/sgp4` pochádza z balíka [python-sgp4](https://github.com/brandon-rhodes/python-sgp4) (MIT).
+Dáta: Open-Meteo (CC BY 4.0), adsb.lol (ODbL), CelesTrak, radio-browser.info.
