@@ -19,10 +19,13 @@
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
 #include "i18n.h"
+#include "schedule.h"
 
 namespace {
   WebServer server(80);
   WebUI::Callbacks cb;
+
+  String isoLocal(time_t t);
 
   void sendState() {
     JsonDocument doc;
@@ -89,6 +92,29 @@ namespace {
         o["max"]  = w.day[i].tMax;
         o["min"]  = w.day[i].tMin;
       }
+    }
+    {                                       // plánované prepnutie (v11.5)
+      time_t now = time(nullptr);
+      JsonArray sa = doc["sched"].to<JsonArray>();
+      for (int i = 0; i < Schedule::count(); i++) {
+        const Schedule::Item& it = Schedule::get(i);
+        JsonObject o = sa.add<JsonObject>();
+        o["id"] = it.id;
+        o["once"] = it.once;
+        if (it.once) {
+          char b[12];
+          snprintf(b, sizeof(b), "%04d-%02d-%02d", it.year, it.month, it.day);
+          o["date"] = b;
+        } else {
+          o["days"] = it.days;
+        }
+        o["min"] = it.minute;
+        o["on"] = it.powerOn;
+        o["name"] = it.name;
+        o["url"] = it.url;
+        if (Clock::valid()) o["next"] = isoLocal(Schedule::next(it, now));
+      }
+      doc["schedMax"] = Schedule::MAX;
     }
     JsonArray arr = doc["stations"].to<JsonArray>();
     for (int i = 0; i < Stations::count(); i++) {
@@ -441,6 +467,44 @@ namespace {
     sendState();
   }
 
+  // Plánované prepnutie (v11.5): i = stanica, once = 1/0, date = RRRR-MM-DD,
+  // time = HH:MM, days = bity (1 pondelok .. 64 nedeľa), on = 1 aj zapnúť
+  void handleSchedAdd() {
+    int i = argIndex();
+    if (i < 0 || i >= Stations::count()) return fail(L("Vyber stanicu.", "Vyber stanici.", "Pick a station."));
+    Schedule::Item it;
+    it.url = Stations::get(i).url;
+    it.name = Stations::get(i).name;
+    it.once = server.arg("once") != "0";
+    String t = server.arg("time");
+    int hh = -1, mm = -1;
+    if (sscanf(t.c_str(), "%d:%d", &hh, &mm) != 2 || hh < 0 || hh > 23 || mm < 0 || mm > 59)
+      return fail(L("Zadaj čas.", "Zadej čas.", "Enter a time."));
+    it.minute = hh * 60 + mm;
+    if (it.once) {
+      int y = 0, m = 0, d = 0;
+      sscanf(server.arg("date").c_str(), "%d-%d-%d", &y, &m, &d);
+      it.year = y; it.month = m; it.day = d;
+    } else {
+      it.days = server.arg("days").toInt() & 127;
+    }
+    it.powerOn = server.arg("on") == "1";
+    const char* e = Schedule::add(it);
+    if (e) {
+      String w = e;
+      if (w == "full") return fail(L("Plánov je už maximum (12).", "Plánů je už maximum (12).", "Too many schedules (max 12)."));
+      if (w == "past") return fail(L("Tento čas už bol.", "Tento čas už byl.", "That time has already passed."));
+      if (w == "days") return fail(L("Vyber aspoň jeden deň.", "Vyber aspoň jeden den.", "Pick at least one day."));
+      return fail(L("Zlý dátum.", "Špatné datum.", "Bad date."));
+    }
+    sendState();
+  }
+
+  void handleSchedDel() {
+    Schedule::remove(server.arg("id").toInt());
+    sendState();
+  }
+
   void handleReset() {
     Stations::resetToDefaults();
     cb.changed();
@@ -545,6 +609,8 @@ void begin(const Callbacks& callbacks) {
   server.on("/api/volume", HTTP_POST, handleVolume);
   server.on("/api/sleep",  HTTP_POST, handleSleep);
   server.on("/api/reset",  HTTP_POST, handleReset);
+  server.on("/api/sched/add", HTTP_POST, handleSchedAdd);
+  server.on("/api/sched/del", HTTP_POST, handleSchedDel);
   server.on("/api/rotation", HTTP_POST, handleRotation);
   server.on("/api/display",  HTTP_POST, handleDisplay);
   server.on("/api/display/show", HTTP_POST, [] {

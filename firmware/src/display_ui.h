@@ -29,6 +29,8 @@ namespace UI {
   void setPowerOff(bool off);
   // Odpočet vypínania cez obrazovku Práve hrá (0..100 %)
   void showPowerOff(int pct);
+  // Krátky oznam v okne cez obrazovku Práve hrá (plánované prepnutie, v11.5)
+  void showNotice(const char* title, const char* textUtf8);
 
   // Menu (dlhé stlačenie na "Práve hrá"): položky ostávajú platné, kým je menu zobrazené
   void showMenu(const char* title, const char* const* items, int n, int sel);

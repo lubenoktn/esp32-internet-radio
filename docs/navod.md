@@ -33,6 +33,15 @@ V menu je Stop/Hrať, Vypnúť, Uspať o 15–90 min (a Zrušiť, keď uspávani
 
 Podrž gombík → menu → *Uspať o 15–90 min*, alebo na webe 💤 Uspávanie. Poslednú minútu sa rádio postupne stišuje, potom prestane hrať a displej zhasne (v noci ostanú stlmené hodiny). Prvý dotyk gombíka len rozsvieti displej; hrať znova spustíš v menu *Hrať*, výberom stanice alebo na webe.
 
+## ⏰ Plánované prepnutie stanice (od verzie 11.5)
+
+Web → záložka **Moje stanice** → *Plánované prepnutie*: vyber stanicu, kedy (**jednorazovo** dátum a čas, alebo **opakovane** vo vybrané dni v týždni) a klikni *Pridať plán*.
+
+- Jednorazový plán sa po vykonaní sám zmaže; ktorýkoľvek plán zmažeš 🗑. Najviac 12 plánov.
+- V nastavený čas rádio prepne stanicu a na 5 s to ukáže na displeji (v noci pri stmavenom displeji prepne potichu).
+- Bez zaškrtnutia **„zapnúť aj vtedy, keď rádio nehrá“** sa prepína len vtedy, keď rádio hrá. So zaškrtnutím ho plán aj zapne – tak sa dá použiť ako budík.
+- Ak bolo rádio v ten čas odpojené z prúdu, jednorazový plán prepadne (zmaže sa).
+
 ## 🌙 Displej: noc, šetrič, striedanie
 
 - **Nočný režim** (predvolene 22:00–6:30): po 30 s bez dotyku displej stmavne a ukáže veľké hodiny.

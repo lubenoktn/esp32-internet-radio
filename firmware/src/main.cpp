@@ -22,6 +22,8 @@
 //   Prelet ISS:     pár minút pred viditeľným preletom ukáže odpočet a smer,
 //                   voliteľne hlasová hláška (od verzie 10; web -> Vesmír);
 //                   klik / otočenie = zavrieť
+//   Plánované prepnutie stanice (od verzie 11.5): web -> Moje stanice ->
+//                   Plánované prepnutie; jednorazové alebo v dni v týždni
 //   Kdekoľvek:      podržať 5 s = vymazať WiFi a spustiť nastavenie
 //
 //  Webová stránka (správa staníc): http://radio.local alebo IP
@@ -48,6 +50,7 @@
 #include <time.h>
 #include "namedays.h"
 #include "i18n.h"
+#include "schedule.h"
 
 enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert };
 
@@ -105,6 +108,9 @@ static int      blCur = -1;            // aktuálny jas podsvietenia (PWM 0..255
 static IssCalc::Pass alertPass;
 static bool     alertWasAsleep = false;  // po upozornení displej znova zhasne
 static uint32_t alertTestEnd = 0;        // skúška z webu: koniec po 60 s
+
+// Plánované prepnutie stanice (v11.5): oznam na displeji
+static uint32_t noticeUntil = 0;
 
 static void setScreen(Screen s) {
   screen = s;
@@ -450,6 +456,51 @@ static void endIssAlert() {
   alertWasAsleep = false;
 }
 
+// ---------- Plánované prepnutie stanice (v11.5) ----------
+static int findStation(const Schedule::Item& it) {
+  for (int i = 0; i < Stations::count(); i++)
+    if (Stations::get(i).url == it.url) return i;
+  for (int i = 0; i < Stations::count(); i++)      // adresa sa zmenila – skús názov
+    if (Stations::get(i).name == it.name) return i;
+  return -1;
+}
+
+static void runSchedule(const Schedule::Item& it) {
+  int idx = findStation(it);
+  if (idx < 0) {
+    Serial.printf("[plan] stanica %s uz nie je v zozname\n", it.name.c_str());
+    return;
+  }
+  bool on = playing && !radioOff;
+  if (!on && !it.powerOn) {                // len prepnúť – rádio nehrá, nič nerob
+    Serial.println("[plan] radio nehra - preskocene");
+    return;
+  }
+  bool quiet = on && ((isNight && dimmed) || screen == Screen::Night);
+  Serial.printf("[plan] %s -> %s\n", on ? "prepinam" : "zapinam", it.name.c_str());
+  if (screen == Screen::IssAlert) alertWasAsleep = false;
+  if (on && idx == current) return;        // už hrá
+  if (!on) {                               // zapnúť: ako keby niekto otočil gombíkom
+    wakeUp();
+    dimmed = false;
+    nightTestUntil = 0;
+  }
+  if (quiet) {                             // v noci stlmené: prepni potichu, displej nechaj
+    current = idx;
+    playing = AudioPlayer::play(Stations::get(idx).url.c_str());
+    scheduleSave();
+    if (screen == Screen::Playing) showPlayingScreen();
+    return;
+  }
+  lastActivity = millis();                 // oznam má byť chvíľu vidieť
+  playStation(idx);
+  UI::showNotice(on ? L("Plánované prepnutie", "Plánované přepnutí", "Scheduled switch")
+                    : L("Plánované zapnutie", "Plánované zapnutí", "Scheduled turn-on"),
+                 Stations::get(idx).name.c_str());
+  noticeUntil = millis() + 5000;
+  if (!noticeUntil) noticeUntil = 1;
+}
+
 // ---------- Volania z webovej stránky ----------
 static void redrawScreen() {
   if (screen == Screen::IssAlert) {
@@ -727,6 +778,10 @@ static void handleInput() {
   if (delta || ev != ButtonEvent::None) {
     lastActivity = millis();
     Serial.printf("[enc] otocenie=%d tlacidlo=%d\n", delta, (int)ev);
+    if (noticeUntil) {                    // oznam o plánovanom prepnutí: dotyk ho zavrie
+      noticeUntil = 0;
+      if (screen == Screen::Playing) { showPlayingScreen(); return; }
+    }
     if (asleep) {                         // uspané: prvý dotyk len zapne displej
       wakeUp();
       dimmed = false;
@@ -883,6 +938,7 @@ void setup() {
   Aircraft::begin();
   Iss::begin();
   IssAlert::begin();
+  Schedule::begin();
   WebUI::Callbacks cb = { webPlay, webStop, webVolume, webRemoved, webMoved,
                           webChanged, webCurrent, webPlaying, webVolumeGet,
                           webRotation, webRotationGet,
@@ -973,6 +1029,16 @@ void loop() {
         endIssAlert();
     }
     bool alerting = screen == Screen::IssAlert;
+
+    // Plánované prepnutie stanice (v11.5)
+    {
+      Schedule::Item it;
+      if (Clock::valid() && Schedule::poll(time(nullptr), it)) runSchedule(it);
+      if (noticeUntil && (int32_t)(millis() - noticeUntil) >= 0) {
+        noticeUntil = 0;
+        if (screen == Screen::Playing && !offStart) showPlayingScreen();
+      }
+    }
 
     // Nočný režim: po NIGHT_AWAKE_S s nečinnosti stlm displej, ukáž veľké hodiny
     isNight = nightNowCalc();
