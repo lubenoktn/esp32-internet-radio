@@ -33,6 +33,16 @@ V menu je Stop/Hrať, Vypnúť, Uspať o 15–90 min (a Zrušiť, keď uspávani
 
 Podrž gombík → menu → *Uspať o 15–90 min*, alebo na webe 💤 Uspávanie. Poslednú minútu sa rádio postupne stišuje, potom prestane hrať a displej zhasne (v noci ostanú stlmené hodiny). Prvý dotyk gombíka len rozsvieti displej; hrať znova spustíš v menu *Hrať*, výberom stanice alebo na webe.
 
+## 📢 Oznam z webu (od verzie 11.7)
+
+Web → záložka **📢 Oznam**: napíš text (alebo klikni na rýchlu hlášku) a daj **Vyhlásiť** – napríklad z mobilu v inej izbe. Rádio stíši stanicu, zaznie gong, prečíta text (Google, jazyk podľa nastavenia SK/CZ/EN) a potom hrá ďalej. Na displeji sa text ukáže veľkým písmom.
+
+- Na rádiu: **klik** alebo otočenie oznam zavrie, **dvojklik** ho zopakuje. Na webe 🔁 *Zopakovať*.
+- Funguje aj pri vypnutom rádiu, po uspaní aj v nočnom režime (displej sa rozsvieti).
+- Bez internetu zaznie aspoň gong a text je na displeji.
+- Rýchle hlášky upravíš tlačidlom ✎ *Upraviť hlášky* (jedna na riadok, najviac 8). Pod nimi je hlasitosť oznamu, gong a čítanie nahlas.
+- Adresa `http://radio.local/#oznam` otvorí rovno túto záložku – hodí sa ako ikona na ploche mobilu.
+
 ## 🎛 Bootovacia obrazovka (od verzie 11.6)
 
 Po zapnutí rádio ukáže nápis, verziu, animovaný ekvalizér a pruh priebehu štartu (WiFi, čas, počasie). Dole je autor. Texty sú v jazyku podľa nastavenia.

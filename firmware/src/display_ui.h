@@ -85,4 +85,8 @@ namespace UI {
   // Upozornenie pred preletom ISS (od verzie 10): odpočet, smer, výška, obloha
   void showIssAlert(const IssCalc::Pass& p);
   void animateIssAlert();      // volať v každom loop() (obloha, blikanie)
+
+  // Oznam z webu (v11.7): text veľkým písmom, čas prijatia, blikajúci okraj
+  void showAnnounce(const char* textUtf8, const char* whenUtf8);
+  void animateAnnounce();      // volať v každom loop()
 }

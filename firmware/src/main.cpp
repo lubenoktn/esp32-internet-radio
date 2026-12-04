@@ -22,6 +22,8 @@
 //   Prelet ISS:     pár minút pred viditeľným preletom ukáže odpočet a smer,
 //                   voliteľne hlasová hláška (od verzie 10; web -> Vesmír);
 //                   klik / otočenie = zavrieť
+//   Oznam z webu (od verzie 11.7): web -> Oznam; gong + hlas + text na displeji,
+//                   klik / otočenie = zavrieť, dvojklik = zopakovať
 //   Bootovacia obrazovka (od verzie 11.6): ekvalizér, priebeh štartu, autor
 //   Plánované prepnutie stanice (od verzie 11.5): web -> Moje stanice ->
 //                   Plánované prepnutie; jednorazové alebo v dni v týždni
@@ -52,8 +54,9 @@
 #include "namedays.h"
 #include "i18n.h"
 #include "schedule.h"
+#include "announce.h"
 
-enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert };
+enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert, Announce };
 
 // Čo ukázať po nečinnosti na "Práve hrá" (bity, môže ich byť viac – striedajú sa)
 enum IdleBits : uint8_t { IDLE_WEATHER = 1, IDLE_AIRCRAFT = 2, IDLE_SPACE = 4, IDLE_CALENDAR = 8,
@@ -112,6 +115,12 @@ static uint32_t alertTestEnd = 0;        // skúška z webu: koniec po 60 s
 
 // Plánované prepnutie stanice (v11.5): oznam na displeji
 static uint32_t noticeUntil = 0;
+
+// Oznam z webu (v11.7)
+static String   annText, annWhen;
+static bool     annWasAsleep = false;    // po zavretí displej znova zhasne
+static uint32_t annShownMs = 0;
+static const uint32_t ANN_MAX_MS = 30UL * 60 * 1000;   // sám sa zavrie po 30 min
 
 static void setScreen(Screen s) {
   screen = s;
@@ -267,6 +276,8 @@ static int targetPwm() {
   if (previewUntil && (int32_t)(previewUntil - millis()) > 0) return pctToPwm(previewPct);
   if (screen == Screen::IssAlert)        // upozornenie: v noci aspoň 40 %
     return pctToPwm(isNight ? max<int>(disp.nightBri, 40) : disp.dayBri);
+  if (screen == Screen::Announce)        // oznam: v noci aspoň 60 %
+    return pctToPwm(isNight ? max<int>(disp.nightBri, 60) : disp.dayBri);
   if (asleep) return (isNight && disp.nightClock) ? pctToPwm(disp.nightBri) : 0;
   if (isNight && dimmed) return pctToPwm(disp.nightBri);
   return pctToPwm(disp.dayBri);
@@ -431,6 +442,10 @@ static void otaAfter() {                  // nahrávanie zlyhalo – pokračuj a
 
 // ---------- Upozornenie na prelet ISS (od verzie 10) ----------
 static void startIssAlert(const IssCalc::Pass& p, bool test) {
+  if (screen == Screen::Announce && !test) {   // oznam má prednosť
+    Serial.println("[iss-hlaska] na displeji je oznam - vynechane");
+    return;
+  }
   if (asleep && isNight && !test) {        // v noci uspané rádio nebudí
     Serial.println("[iss-hlaska] uspane v noci - vynechane");
     return;
@@ -461,6 +476,42 @@ static void endIssAlert() {
     if (isNight && disp.nightClock) showNightScreen();
   }
   alertWasAsleep = false;
+}
+
+// ---------- Oznam z webu (v11.7) ----------
+static void showAnnounceScreen() {
+  setScreen(Screen::Announce);
+  UI::showAnnounce(annText.c_str(), annWhen.c_str());
+}
+
+static void startAnnounce(const String& text) {
+  Announce::Settings st = Announce::get();
+  if (screen == Screen::IssAlert)       annWasAsleep = alertWasAsleep;
+  else if (screen != Screen::Announce)  annWasAsleep = asleep;
+  alertWasAsleep = false;
+  asleep = false;                          // aj uspané / v noci: oznam sa ukáže
+  nightTestUntil = previewUntil = 0;
+  noticeUntil = 0;
+  if (offStart) offStart = 0;              // práve sa vypínalo – zruš odpočet
+  annText = text;
+  annWhen = Clock::valid() ? String(L("prijaté ", "přijato ", "received ")) + Clock::timeStr() : String();
+  annShownMs = millis();
+  showAnnounceScreen();
+  // hlas aj pri vypnutom rádiu a v noci; potom stanica pokračuje (ak hrala)
+  uint8_t v = st.vol ? st.vol : max<uint8_t>(volume, 8);
+  const char* gong = st.gong ? Announce::gongPath() : nullptr;
+  bool voice = st.voice && text.length();
+  Serial.printf("[oznam] hlasitost %u, gong %s, hlas %s\n", v, gong ? "ano" : "nie", voice ? "ano" : "nie");
+  if (gong || voice) AudioPlayer::announce(voice ? text.c_str() : "", v, gong);
+}
+
+static void endAnnounce() {
+  showPlayingScreen();
+  if (annWasAsleep) {                      // bolo uspané – zhasni znova
+    asleep = true;
+    if (isNight && disp.nightClock) showNightScreen();
+  }
+  annWasAsleep = false;
 }
 
 // ---------- Plánované prepnutie stanice (v11.5) ----------
@@ -512,6 +563,8 @@ static void runSchedule(const Schedule::Item& it) {
 static void redrawScreen() {
   if (screen == Screen::IssAlert) {
     UI::showIssAlert(alertPass);
+  } else if (screen == Screen::Announce) {
+    showAnnounceScreen();
   } else if (screen == Screen::Saver) {
     showSaverScreen(saverKind);
   } else if (screen == Screen::Night) {
@@ -688,6 +741,7 @@ static void webLangChanged() {
     case Screen::Calendar: showCalendarScreen(); break;
     case Screen::Menu:     showMenuScreen(); break;
     case Screen::IssAlert: UI::showIssAlert(alertPass); break;
+    case Screen::Announce: showAnnounceScreen(); break;
     default: break;                        // šetrič a nočné hodiny sa prekreslia samé
   }
 }
@@ -796,6 +850,13 @@ static void handleInput() {
       showPlayingScreen();
       return;
     }
+    if (screen == Screen::Announce) {      // oznam: 2x klik = znova, inak zavrieť
+      if (ev == ButtonEvent::DoubleClick) { Announce::repeat(); return; }
+      annWasAsleep = false;
+      dimmed = false;
+      showPlayingScreen();
+      return;
+    }
     if (screen == Screen::IssAlert) {      // upozornenie ISS: dotyk ho zavrie
       alertWasAsleep = false;
       dimmed = false;
@@ -872,6 +933,7 @@ static void handleInput() {
     case Screen::Saver:
     case Screen::Night:
     case Screen::IssAlert:
+    case Screen::Announce:
       break;
 
     case Screen::Calendar:
@@ -947,6 +1009,7 @@ void setup() {
   Iss::begin();
   IssAlert::begin();
   Schedule::begin();
+  Announce::begin();                       // oznam z webu (v11.7), vyrobí gong
   WebUI::Callbacks cb = { webPlay, webStop, webVolume, webRemoved, webMoved,
                           webChanged, webCurrent, webPlaying, webVolumeGet,
                           webRotation, webRotationGet,
@@ -978,6 +1041,10 @@ void loop() {
   AudioPlayer::loop();
   handleInput();
   WebUI::loop();
+  {                                        // oznam z webu (v11.7) – hneď, nie raz za sekundu
+    String t;
+    if (Announce::take(t)) startAnnounce(t);
+  }
   sleepLoop();
   powerOffLoop();
   backlightLoop();
@@ -988,6 +1055,7 @@ void loop() {
     UI::animateCalendar();
     UI::animateSaver();
     UI::animateIssAlert();
+    UI::animateAnnounce();
   }
 
   static uint32_t lastSlow = 0;
@@ -1038,7 +1106,8 @@ void loop() {
            (alertTestEnd && (int32_t)(millis() - alertTestEnd) > 0)))
         endIssAlert();
     }
-    bool alerting = screen == Screen::IssAlert;
+    if (screen == Screen::Announce && millis() - annShownMs > ANN_MAX_MS) endAnnounce();
+    bool alerting = screen == Screen::IssAlert || screen == Screen::Announce;
 
     // Plánované prepnutie stanice (v11.5)
     {
