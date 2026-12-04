@@ -1,9 +1,9 @@
 #pragma once
 #include <Arduino.h>
 
-// Rozhranie prehrávača. Teraz je to len "atrapa" (zosilňovač ešte nie je
-// pripojený). Keď pripojíme MAX98357A, implementáciu v audio_player.cpp
-// nahradíme knižnicou ESP32-audioI2S – zvyšok programu sa nemení.
+// Rozhranie prehrávača. Od verzie 9 skutočne hrá cez I2S (MAX98357A,
+// knižnica ESP32-audioI2S). S AUDIO_ENABLED 0 v config.h je to stará
+// "atrapa", ktorá len zisťuje názov skladby.
 namespace AudioPlayer {
   void begin();
   void loop();                 // volať čo najčastejšie

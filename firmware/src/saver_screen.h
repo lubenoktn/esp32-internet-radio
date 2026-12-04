@@ -10,7 +10,7 @@
 //
 // Všetky texty v Info sú už prevedené pre displej (toLcd) – tu sa neprevádzajú.
 namespace SaverScreen {
-  enum Kind : uint8_t { NONE = 0, SNOW = 1, STARS = 2, ANALOG = 3 };
+  enum Kind : uint8_t { NONE = 0, SNOW = 1, STARS = 2, ANALOG_CLOCK = 3 };
 
   struct Info {
     bool  timeOk = false;

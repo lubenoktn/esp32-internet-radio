@@ -890,7 +890,7 @@ void animateCalendar() {
 namespace UI {
 
 bool showSaver(uint8_t kind) {
-  if (kind < SaverScreen::SNOW || kind > SaverScreen::ANALOG) return false;
+  if (kind < SaverScreen::SNOW || kind > SaverScreen::ANALOG_CLOCK) return false;
   if (!saverBuf) {
     saverBuf = new LcdText<GFXcanvas16>(W, H);
     if (!saverBuf->getBuffer()) {             // málo pamäte
