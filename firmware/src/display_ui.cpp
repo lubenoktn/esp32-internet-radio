@@ -13,6 +13,7 @@
 #include "astro.h"
 #include "clock.h"
 #include "saver_screen.h"
+#include "gfx_util.h"
 #include <time.h>
 #include <SPI.h>
 #include <Adafruit_GFX.h>
@@ -40,7 +41,7 @@ namespace {
   int lastSel = -1, lastPlay = -1;
   int lastRssi = 1, lastConn = -1;
 
-  enum class View { Other, List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night };
+  enum class View { Other, List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert };
   View view = View::Other;
   String lastClock, lastDate;   // naposledy nakreslené
   String knownClock = "--:--", knownDate;
@@ -677,11 +678,14 @@ void setAddress(const char* ip) {
   if (view == View::Playing) drawState(lastPlaying);
 }
 
+static void tickIssAlert();
+
 void updateClock(const char* hhmm, const char* date) {
   knownClock = hhmm;
   knownDate = date;
   paintClock();
   drawInfoLine(false);
+  tickIssAlert();
   tickSpace();
   tickCalendar();
   if (view == View::Saver || view == View::Night) {
@@ -725,6 +729,138 @@ void updateWifi(int rssi, bool conn) {
   drawWifiIcon(rssi, conn);
 }
 
+
+// ---------------- Upozornenie na prelet ISS (od verzie 10) ----------------
+static IssCalc::Pass     aPass;
+static SpaceScreen::View aView;
+static LcdText<GFXcanvas16>* aSky = nullptr;   // väčšia obloha (PSRAM)
+static uint32_t aShownMs = 0, aLastSky = 0, aLastBlink = 0;
+static bool     aBlink = false;
+static String   aKey;
+static const int A_SKY = 100;
+
+// Text so znakom stupňa: písmo "°" nemá – nakreslí sa krúžok (v texte ako '~')
+static void printDeg(int x, int y, uint8_t sz, uint16_t c, const char* utf8, bool center) {
+  String t(utf8);
+  t.replace("°", "~");
+  const char* s = LcdFont::tr(t.c_str());
+  if (center) x -= Gfx::textW(s, sz) / 2;
+  tft.setTextWrap(false);
+  tft.setTextSize(sz);
+  tft.setTextColor(c);
+  for (const char* q = s; *q; q++) {
+    if (*q == '~') {
+      tft.drawCircle(x + 2 * sz, y + 2 * sz, sz + 1, c);
+    } else {
+      tft.setCursor(x, y);
+      tft.write((uint8_t)*q);
+    }
+    x += 6 * sz;
+  }
+}
+
+static void alertTop(bool force) {
+  time_t now = time(nullptr);
+  long left = (long)(aPass.aos - now);
+  bool live = now >= aPass.aos && now <= aPass.los;
+  aView.now = now;
+  aView.live = live && Iss::look(now, aView.look) && aView.look.el > -1;
+  char big[16], sub[40];
+  uint16_t col = C_ACCENT;
+  if (live) {
+    strcpy(big, "TERAZ!");
+    col = C_OK;
+    if (aView.live)
+      snprintf(sub, sizeof(sub), "pozri na %s %d°", SpaceScreen::compass(aView.look.az),
+               (int)lround(aView.look.el));
+    else strcpy(sub, "práve letí");
+  } else if (left >= 3600) {
+    snprintf(big, sizeof(big), "%ld h %02ld", left / 3600, (left % 3600) / 60);
+    strcpy(sub, "do začiatku preletu");
+  } else {
+    if (left < 0) left = 0;
+    snprintf(big, sizeof(big), "%ld:%02ld", left / 60, left % 60);
+    strcpy(sub, "do začiatku preletu");
+  }
+  String key = String(big) + sub;
+  if (!force && key == aKey) return;
+  aKey = key;
+  const char* b = LcdFont::tr(big);
+  uint8_t sz = strlen(b) > 6 ? 3 : 4;
+  tft.fillRect(4, HEADER_H + 6, W - 8, 56, C_BG);
+  Gfx::printCentered(tft, W / 2, HEADER_H + 10, sz, col, b);
+  printDeg(W / 2, HEADER_H + 46, 2, live ? C_TEXT : C_DIM, sub, true);
+}
+
+void showIssAlert(const IssCalc::Pass& p) {
+  view = View::IssAlert;
+  aPass = p;
+  aView = SpaceScreen::View();
+  aView.timeOk = true;
+  aView.tle = true;
+  aView.passCount = 1;
+  aView.pass = p;
+  if (!aSky) {
+    aSky = new LcdText<GFXcanvas16>(A_SKY, A_SKY);
+    if (!aSky->getBuffer()) { delete aSky; aSky = nullptr; }
+  }
+  tft.fillScreen(C_BG);
+  drawHeader("ISS PRELET");
+  paintClock();
+  aKey = "";
+  alertTop(true);
+
+  char b[32];
+  struct tm lt;
+  int y = HEADER_H + 76;
+  auto row = [&](const char* label, time_t t, const char* val, uint16_t c) {
+    Gfx::printAt(tft, 8, y, 1, C_DIM, LcdFont::tr(label));
+    localtime_r(&t, &lt);
+    snprintf(b, sizeof(b), "%d:%02d %s", lt.tm_hour, lt.tm_min, val);
+    printDeg(8, y + 10, 2, c, b, false);
+    y += 32;
+  };
+  char el[12];
+  snprintf(el, sizeof(el), "%d°", (int)lroundf(p.maxEl));
+  row("začiatok", p.aos, SpaceScreen::compass(p.azAos), C_OK);
+  row("najvyššie", p.tmax, el, C_TEXT);
+  row("koniec", p.los, SpaceScreen::compass(p.azLos), 0xFB2C);
+  Gfx::printCentered(tft, W / 2, H - 22, 1, p.visible ? C_OK : C_DIM,
+                     LcdFont::tr(p.visible ? "bude dobre vidieť – jasná hviezda"
+                                           : "pravdepodobne nebude vidieť"));
+  Gfx::printCentered(tft, W / 2, H - 10, 1, C_DIM, LcdFont::tr("klik = zavrieť"));
+  aShownMs = millis();
+  aLastSky = aLastBlink = 0;
+  aBlink = false;
+  animateIssAlert();
+}
+
+static void tickIssAlert() {
+  if (view == View::IssAlert) alertTop(false);
+}
+
+void animateIssAlert() {
+  if (view != View::IssAlert) return;
+  uint32_t now = millis();
+  // prvých 15 s bliká okraj
+  if (now - aLastBlink >= 400 && (now - aShownMs < 15000 || aBlink)) {
+    aLastBlink = now;
+    aBlink = !aBlink && now - aShownMs < 15000;
+    uint16_t c = aBlink ? C_ACCENT : C_BG;
+    for (int i = 0; i < 3; i++) tft.drawRect(i, HEADER_H + i, W - 2 * i, H - HEADER_H - 2 * i, c);
+  }
+  LcdText<GFXcanvas16>* s = aSky ? aSky : skySpr;
+  if (s && (!aLastSky || now - aLastSky >= 1000 / SPACE_FPS)) {
+    aLastSky = now;
+    static uint32_t lastLook = 0;
+    if (aView.live && now - lastLook > 500) {
+      lastLook = now;
+      Iss::look(time(nullptr), aView.look);
+    }
+    SpaceScreen::drawSkyFrame(*s, aView, now, C_BG);
+    tft.drawRGBBitmap(W - s->width() - 8, HEADER_H + 74, s->getBuffer(), s->width(), s->height());
+  }
+}
 
 // ---------------- Vesmír ----------------
 static void buildSky(bool full) {

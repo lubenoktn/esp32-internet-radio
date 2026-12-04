@@ -24,6 +24,10 @@ static String   cmdUrl;
 static uint32_t cmdGen = 0;          // zvýši sa pri play() aj stop()
 static bool     wantPlay = false;
 static int      wantVol = VOLUME_DEFAULT;
+static String   cmdSpeak;            // hláška (od verzie 10)
+static uint32_t speakGen = 0;
+static int      speakVol = VOLUME_DEFAULT;
+static volatile bool speakingNow = false;
 
 // stav pre displej/web (chránené mtx)
 static char     title[160] = "";
@@ -62,6 +66,9 @@ static void audioCtl(void*) {
   int      vol = -1;
   uint32_t lastTry = 0, runSince = 0, retryMs = 0;
   uint8_t  tries = 0;
+  uint32_t doneSpeak = 0, speakStart = 0;
+  bool     speakingTts = false;
+  String   speech;
 
   for (;;) {
     // 1) prevezmi príkazy
@@ -70,6 +77,9 @@ static void audioCtl(void*) {
     bool     want = wantPlay;
     int      v = wantVol;
     if (gen != doneGen) url = cmdUrl;
+    uint32_t sg = speakGen;
+    int      sv = speakVol;
+    if (sg != doneSpeak) speech = cmdSpeak;
     xSemaphoreGive(mtx);
 
     if (v != vol) { vol = v; audio.setVolume(vol); }
@@ -82,6 +92,35 @@ static void audioCtl(void*) {
       tries = 0;
       retryMs = 0;
       lastTry = millis() - 100000;           // pripoj hneď
+      speakingTts = false;                   // nová stanica preruší hlášku
+      speakingNow = false;
+    }
+
+    // 1b) hlasová hláška: stanica sa preruší, po hláške sa znova pripojí
+    if (sg != doneSpeak) {
+      doneSpeak = sg;
+      audio.stopSong();
+      audio.setVolume(sv);
+      vol = -1;                              // po hláške vráť hlasitosť rádia
+      Serial.printf("[audio] hlaska: %s\n", speech.c_str());
+      speakingTts = audio.connecttospeech(speech.c_str(), "sk");
+      if (!speakingTts) Serial.println("[audio] hlasku sa nepodarilo stiahnut");
+      speakingNow = speakingTts;
+      speakStart = millis();
+      if (!speakingTts) lastTry = millis() - 100000;
+    }
+    if (speakingTts) {
+      bool done = (!audio.isRunning() && millis() - speakStart > 800) ||
+                  millis() - speakStart > 30000;
+      if (!done) { audio.loop(); vTaskDelay(1); continue; }
+      speakingTts = false;
+      speakingNow = false;
+      audio.stopSong();
+      tries = 0;
+      retryMs = 0;
+      lastTry = millis() - 100000;           // stanica hneď naspäť
+      Serial.println("[audio] hlaska skoncila");
+      continue;
     }
 
     // 2) pripojenie a obnova po výpadku
@@ -157,6 +196,15 @@ void setVolume(uint8_t v) {
   wantVol = min<int>(v, VOLUME_MAX);
   xSemaphoreGive(mtx);
 }
+void speak(const char* text, uint8_t vol) {
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  cmdSpeak = text;
+  if (cmdSpeak.length() > 190) cmdSpeak = cmdSpeak.substring(0, 190);   // limit Google TTS
+  speakVol = min<int>(vol, VOLUME_MAX);
+  speakGen++;
+  xSemaphoreGive(mtx);
+}
+bool speaking() { return speakingNow; }
 const char* streamTitle() {
   xSemaphoreTake(mtx, portMAX_DELAY);
   if (title[0])         strlcpy(titleOut, title, sizeof(titleOut));
@@ -363,6 +411,8 @@ void stop() {
 }
 bool isPlaying()          { return playing; }
 void setVolume(uint8_t v) { Serial.printf("[audio] volume: %u\n", v); }
+void speak(const char* t, uint8_t) { Serial.printf("[audio] hlaska (atrapa): %s\n", t); }
+bool speaking()           { return false; }
 const char* streamTitle() {
   xSemaphoreTake(mtx, portMAX_DELAY);
   strlcpy(titleOut, title.c_str(), sizeof(titleOut));

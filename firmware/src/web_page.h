@@ -302,6 +302,42 @@ code{background:#262626;padding:1px 5px;border-radius:5px;font-size:13px;word-br
     <div class="dim" style="margin-top:8px;font-size:13px">Prelety nad 10° za najbližších 48 h. <span style="color:var(--ok)">Viditeľný</span> = ty si v tme a ISS je osvetlená Slnkom (svieti ako jasná hviezda, ktorá sa pohybuje).
       Dráha ISS sa sťahuje z <a href="https://celestrak.org" target="_blank" rel="noopener" style="color:var(--acc)">CelesTrak</a> raz za 12 h, prelety počíta rádio. <button class="sm" id="vIssRef">Stiahnuť dráhu znova</button></div>
   </div>
+  <div class="card" id="vAl">
+    <b>Upozornenie pred preletom ISS</b>
+    <div class="row" style="margin-top:8px">
+      <label><input type="checkbox" id="aOn"> zapnuté</label>
+      <select id="aLead"><option value="1">1 min</option><option value="2">2 min</option><option value="3">3 min</option>
+        <option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option>
+        <option value="30">30 min</option><option value="60">60 min</option></select><span class="dim">vopred</span>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <span class="dim">Ktoré prelety:</span>
+      <select id="aMin"><option value="10">nad 10°</option><option value="20">nad 20°</option>
+        <option value="30">nad 30°</option><option value="40">nad 40°</option><option value="60">nad 60°</option></select>
+      <label><input type="checkbox" id="aVis"> len viditeľné</label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label><input type="checkbox" id="aVoice"> hlasová hláška</label>
+      <label><input type="checkbox" id="aVN"> aj v nočnom režime</label>
+      <span class="dim">hlasitosť</span>
+      <select id="aVol"><option value="0">ako rádio</option><option value="6">tichšie (6)</option>
+        <option value="10">stredne (10)</option><option value="14">hlasnejšie (14)</option><option value="18">hlasno (18)</option>
+        <option value="21">najhlasnejšie</option></select>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input type="text" id="aText" maxlength="180" placeholder="vlastný text hlášky (prázdne = predvolený)">
+      <button class="sm" id="aSave">Uložiť text</button>
+    </div>
+    <div class="dim" style="margin-top:6px;font-size:13px">Do textu môžeš vložiť:
+      <code>{za}</code> o koľko (o 5 minút), <code>{cas}</code> začiatok, <code>{smer}</code> kde sa objaví (na <i>juhozápade</i>),
+      <code>{vyska}</code> max. výška v stupňoch, <code>{koniec}</code> kde zapadne, <code>{trvanie}</code> dĺžka preletu.</div>
+    <div style="margin-top:8px;font-size:14px">Hláška bude znieť: <i id="aSample" class="dim">–</i></div>
+    <div class="row" style="margin-top:8px"><button class="sm pri" id="aTest">▶ Vyskúšať teraz</button>
+      <span class="dim" style="font-size:13px">ukáže upozornenie na najbližší prelet na 1 min a povie hlášku</span></div>
+    <div class="dim" style="margin-top:8px;font-size:13px">Na displeji sa ukáže odpočet, smer a dráha na oblohe; klik ho zavrie.
+      Hlášku číta Google (treba internet), rádio sa na chvíľu stíši a potom hrá ďalej. V nočnom režime je
+      (ak nezaškrtneš inak) len upozornenie na displeji; keď je rádio v noci uspané, neupozorňuje.</div>
+  </div>
   <div class="card">
     <b>Na displeji – striedanie po nečinnosti</b>
     <div class="chk">
@@ -674,6 +710,7 @@ function renderSky(){
   if(V.sun){const s=V.sun;
     $('vSun').textContent=s.polar?(s.polar>0?'polárny deň':'polárna noc'):`↑ ${hm(s.rise)}  ↓ ${hm(s.set)}`;
     $('vSun2').textContent=`deň ${Math.floor(s.len/3600)} h ${Math.round(s.len%3600/60)} min · súmrak ${hm(s.dawn)} – ${hm(s.dusk)} · teraz ${String(s.el).replace('.',',')}°`;}
+  renderAlert();
   const I=V.iss||{};
   $('vIssInfo').textContent=I.tle?`(dráha z ${dmy(I.epoch)} ${hm(I.epoch)})`:I.error?'(dráhu sa nepodarilo stiahnuť)':'(sťahujem dráhu…)';
   $('vIssNow').innerHTML=I.lat!=null?`Teraz je ISS nad <b>${I.lat}°, ${I.lon}°</b>, ${I.alt} km vysoko`+
@@ -685,6 +722,18 @@ function renderSky(){
     <td>${p.vis?'<b style="color:var(--ok)">viditeľný</b>':'<span class="dim">nie je vidieť</span>'}</td></tr>`).join('')||
     `<tr><td colspan="5" class="dim">${I.tle?'Žiadny prelet nad 10° v najbližších 48 h.':'Čakám na dráhu ISS…'}</td></tr>`;
 }
+function renderAlert(){
+  const A=V.alert;if(!A)return;
+  $('aOn').checked=A.on;$('aVis').checked=A.vis;$('aVoice').checked=A.voice;$('aVN').checked=A.vNight;
+  [['aLead',A.lead],['aMin',A.minEl],['aVol',A.vVol]].forEach(([id,v])=>{const e=$(id);
+    if(document.activeElement===e)return;
+    if(![...e.options].some(o=>o.value==String(v))){const o=document.createElement('option');o.value=v;o.textContent=v;e.add(o);}
+    e.value=String(v);});
+  if(document.activeElement!==$('aText'))$('aText').value=A.text||'';
+  $('aText').placeholder=A.def;
+  $('aSample').textContent=A.sample||'(zatiaľ nepoznám žiadny prelet)';
+  $('aVN').disabled=$('aVol').disabled=!A.voice;
+}
 async function skyRefresh(){try{V=await api('/api/sky',null,'GET');renderSky();}catch(e){}}
 async function skyAct(path,params,msg){try{V=await api(path,params);renderSky();if(msg)toast(msg);}catch(e){toast(e.message||'Chyba',true);}}
 document.querySelectorAll('#pV .chk input').forEach(b=>b.onchange=()=>{let m=0;
@@ -692,6 +741,17 @@ document.querySelectorAll('#pV .chk input').forEach(b=>b.onchange=()=>{let m=0;
 $('vIdle').onchange=e=>skyAct('/api/idle',{s:e.target.value},'Uložené');
 $('vShowS').onclick=()=>skyAct('/api/space/show',{},'Vesmír je na displeji');
 $('vShowC').onclick=()=>skyAct('/api/cal/show',{},'Meniny sú na displeji');
+const aSet=p=>skyAct('/api/iss/alert',p,'Uložené');
+$('aOn').onchange=e=>aSet({on:e.target.checked?1:0});
+$('aVis').onchange=e=>aSet({vis:e.target.checked?1:0});
+$('aVoice').onchange=e=>aSet({voice:e.target.checked?1:0});
+$('aVN').onchange=e=>aSet({vNight:e.target.checked?1:0});
+$('aLead').onchange=e=>aSet({lead:e.target.value});
+$('aMin').onchange=e=>aSet({minEl:e.target.value});
+$('aVol').onchange=e=>aSet({vVol:e.target.value});
+$('aSave').onclick=()=>aSet({text:$('aText').value.trim()});
+$('aText').onkeydown=e=>{if(e.key==='Enter')$('aSave').click();};
+$('aTest').onclick=()=>skyAct('/api/iss/alert/test',{},'Upozornenie je na displeji');
 $('vIssRef').onclick=()=>skyAct('/api/iss/refresh',{},'Sťahujem dráhu ISS…');
 async function ndFind(){const q=$('vQ').value.trim();if(!q)return;
   try{const r=await api('/api/nameday',{q},'GET');

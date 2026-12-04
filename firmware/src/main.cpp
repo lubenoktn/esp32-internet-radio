@@ -19,6 +19,9 @@
 //                   dlhé stlačenie = stop / play
 //   Šetrič / nočné hodiny: prvé otočenie / stlačenie len zobudí displej
 //                   (od verzie 8; nastavuje sa na webe: Moje stanice -> Displej)
+//   Prelet ISS:     pár minút pred viditeľným preletom ukáže odpočet a smer,
+//                   voliteľne hlasová hláška (od verzie 10; web -> Vesmír);
+//                   klik / otočenie = zavrieť
 //   Kdekoľvek:      podržať 5 s = vymazať WiFi a spustiť nastavenie
 //
 //  Webová stránka (správa staníc): http://radio.local alebo IP
@@ -39,11 +42,12 @@
 #include "weather.h"
 #include "aircraft.h"
 #include "iss.h"
+#include "iss_alert.h"
 #include "ota.h"
 #include "saver_screen.h"
 #include <time.h>
 
-enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night };
+enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert };
 
 // Čo ukázať po nečinnosti na "Práve hrá" (bity, môže ich byť viac – striedajú sa)
 enum IdleBits : uint8_t { IDLE_WEATHER = 1, IDLE_AIRCRAFT = 2, IDLE_SPACE = 4, IDLE_CALENDAR = 8,
@@ -83,6 +87,11 @@ static uint8_t  previewPct = 0;
 static uint8_t  saverKind = 0;
 static bool     saverFail = false;     // nebola pamäť na šetrič – neskúšaj stále dookola
 static int      blCur = -1;            // aktuálny jas podsvietenia (PWM 0..255)
+
+// Upozornenie na prelet ISS (od verzie 10)
+static IssCalc::Pass alertPass;
+static bool     alertWasAsleep = false;  // po upozornení displej znova zhasne
+static uint32_t alertTestEnd = 0;        // skúška z webu: koniec po 60 s
 
 static void setScreen(Screen s) {
   screen = s;
@@ -229,6 +238,8 @@ static bool nightNowCalc() {
 
 static int targetPwm() {
   if (previewUntil && (int32_t)(previewUntil - millis()) > 0) return pctToPwm(previewPct);
+  if (screen == Screen::IssAlert)        // upozornenie: v noci aspoň 40 %
+    return pctToPwm(isNight ? max<int>(disp.nightBri, 40) : disp.dayBri);
   if (asleep) return (isNight && disp.nightClock) ? pctToPwm(disp.nightBri) : 0;
   if (isNight && dimmed) return pctToPwm(disp.nightBri);
   return pctToPwm(disp.dayBri);
@@ -379,9 +390,44 @@ static void otaAfter() {                  // nahrávanie zlyhalo – pokračuj a
   showPlayingScreen();
 }
 
+// ---------- Upozornenie na prelet ISS (od verzie 10) ----------
+static void startIssAlert(const IssCalc::Pass& p, bool test) {
+  if (asleep && isNight && !test) {        // v noci uspané rádio nebudí
+    Serial.println("[iss-hlaska] uspane v noci - vynechane");
+    return;
+  }
+  IssAlert::Settings st = IssAlert::get();
+  if (screen != Screen::IssAlert) alertWasAsleep = asleep;
+  asleep = false;
+  nightTestUntil = 0;
+  alertPass = p;
+  alertTestEnd = test ? millis() + 60000 : 0;
+  setScreen(Screen::IssAlert);
+  UI::showIssAlert(p);
+  bool voice = st.voice && (!isNight || st.voiceNight || test);
+  time_t now = time(nullptr);
+  Serial.printf("[iss-hlaska] prelet o %ld s, max %.0f st.%s\n", (long)(p.aos - now), p.maxEl,
+                voice ? ", hlas" : "");
+  if (voice) {
+    uint8_t v = st.voiceVol ? st.voiceVol : max<uint8_t>(volume, 6);
+    AudioPlayer::speak(IssAlert::speech(p, now, st).c_str(), v);
+  }
+}
+
+static void endIssAlert() {
+  showPlayingScreen();
+  if (alertWasAsleep) {                    // bolo uspané – zhasni znova
+    asleep = true;
+    if (isNight && disp.nightClock) showNightScreen();
+  }
+  alertWasAsleep = false;
+}
+
 // ---------- Volania z webovej stránky ----------
 static void redrawScreen() {
-  if (screen == Screen::Saver) {
+  if (screen == Screen::IssAlert) {
+    UI::showIssAlert(alertPass);
+  } else if (screen == Screen::Saver) {
     showSaverScreen(saverKind);
   } else if (screen == Screen::Night) {
     showNightScreen();
@@ -568,6 +614,12 @@ static void handleInput() {
       showPlayingScreen();
       return;
     }
+    if (screen == Screen::IssAlert) {      // upozornenie ISS: dotyk ho zavrie
+      alertWasAsleep = false;
+      dimmed = false;
+      showPlayingScreen();
+      return;
+    }
     // šetrič, nočné hodiny alebo stlmený displej: prvý dotyk len rozsvieti
     if (dimmed || screen == Screen::Saver || screen == Screen::Night) {
       dimmed = false;
@@ -649,6 +701,7 @@ static void handleInput() {
 
     case Screen::Saver:
     case Screen::Night:
+    case Screen::IssAlert:
       break;
 
     case Screen::Calendar:
@@ -715,6 +768,7 @@ void setup() {
   Weather::begin();
   Aircraft::begin();
   Iss::begin();
+  IssAlert::begin();
   WebUI::Callbacks cb = { webPlay, webStop, webVolume, webRemoved, webMoved,
                           webChanged, webCurrent, webPlaying, webVolumeGet,
                           webRotation, webRotationGet,
@@ -750,6 +804,7 @@ void loop() {
     UI::animateSpace();
     UI::animateCalendar();
     UI::animateSaver();
+    UI::animateIssAlert();
   }
 
   static uint32_t lastSlow = 0;
@@ -790,13 +845,25 @@ void loop() {
       UI::setAircraft(airBuf);
     }
 
+    // Upozornenie na prelet ISS (od verzie 10)
+    {
+      IssCalc::Pass p;
+      bool test;
+      if (Clock::valid() && IssAlert::poll(time(nullptr), p, test)) startIssAlert(p, test);
+      if (screen == Screen::IssAlert &&
+          (time(nullptr) > alertPass.los + 20 ||
+           (alertTestEnd && (int32_t)(millis() - alertTestEnd) > 0)))
+        endIssAlert();
+    }
+    bool alerting = screen == Screen::IssAlert;
+
     // Nočný režim: po NIGHT_AWAKE_S s nečinnosti stlm displej, ukáž veľké hodiny
     isNight = nightNowCalc();
     if (!isNight) dimmed = false;
     else if (!asleep && now - lastActivity > NIGHT_AWAKE_S * 1000UL) dimmed = true;
     if (nightTestUntil && (int32_t)(nightTestUntil - now) <= 0) nightTestUntil = 0;
     bool wantNight = nightTestUntil || (isNight && disp.nightClock && (asleep || dimmed));
-    if (wantNight && screen != Screen::Night) showNightScreen();
+    if (wantNight && screen != Screen::Night && !alerting) showNightScreen();
     if (!wantNight && screen == Screen::Night) showPlayingScreen();   // ráno
 
     // Po nastavenej dobe nečinnosti ukáž počasie / lietadlá / vesmír / meniny
@@ -809,7 +876,7 @@ void loop() {
       showIdleScreen(true);
 
     // Šetrič obrazovky po disp.saverMin minútach (v noci s hodinami nie)
-    if (!asleep && !wantNight && disp.saver && disp.saverMin && !saverFail &&
+    if (!asleep && !wantNight && !alerting && disp.saver && disp.saverMin && !saverFail &&
         screen != Screen::List && screen != Screen::Menu &&
         now - lastActivity > disp.saverMin * 60000UL) {
       uint8_t k = pickSaver();

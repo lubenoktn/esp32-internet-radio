@@ -6,6 +6,7 @@
 #include "weather.h"
 #include "aircraft.h"
 #include "iss.h"
+#include "iss_alert.h"
 #include "astro.h"
 #include "namedays.h"
 #include "space_screen.h"
@@ -330,10 +331,51 @@ namespace {
       o["to"] = SpaceScreen::compass(p.azLos);
       o["vis"] = p.visible;
     }
+    {                                     // upozornenie pred preletom (v10)
+      IssAlert::Settings a = IssAlert::get();
+      JsonObject ja = doc["alert"].to<JsonObject>();
+      ja["on"] = a.on;
+      ja["lead"] = a.lead;
+      ja["minEl"] = a.minEl;
+      ja["vis"] = a.onlyVisible;
+      ja["voice"] = a.voice;
+      ja["vNight"] = a.voiceNight;
+      ja["vVol"] = a.voiceVol;
+      ja["text"] = a.text;
+      ja["def"] = IssAlert::defaultText();
+      ja["audio"] = (bool)AUDIO_ENABLED;
+      for (int i = 0; i < issWeb.count; i++) {   // ukážka hlášky pre najbližší prelet
+        const IssCalc::Pass& p = issWeb.pass[i];
+        if (p.los < now) continue;
+        IssCalc::Pass q = p;
+        time_t t = q.aos - (time_t)a.lead * 60;
+        ja["sample"] = IssAlert::speech(q, t > now ? t : now, a);
+        break;
+      }
+    }
     String out;
     serializeJson(doc, out);
     server.sendHeader("Cache-Control", "no-store");
     server.send(200, "application/json; charset=utf-8", out);
+  }
+
+  void handleIssAlert() {
+    IssAlert::Settings a = IssAlert::get();
+    if (server.hasArg("on"))     a.on = server.arg("on") == "1";
+    if (server.hasArg("lead"))   a.lead = constrain(server.arg("lead").toInt(), 1, 60);
+    if (server.hasArg("minEl"))  a.minEl = constrain(server.arg("minEl").toInt(), 10, 80);
+    if (server.hasArg("vis"))    a.onlyVisible = server.arg("vis") == "1";
+    if (server.hasArg("voice"))  a.voice = server.arg("voice") == "1";
+    if (server.hasArg("vNight")) a.voiceNight = server.arg("vNight") == "1";
+    if (server.hasArg("vVol"))   a.voiceVol = constrain(server.arg("vVol").toInt(), 0, VOLUME_MAX);
+    if (server.hasArg("text"))   a.text = server.arg("text");
+    IssAlert::set(a);
+    sendSky();
+  }
+
+  void handleIssAlertTest() {
+    if (!IssAlert::test()) return fail("Zatiaľ nepoznám žiadny prelet ISS.");
+    sendSky();
   }
 
   void handleIdle() {
@@ -498,6 +540,8 @@ void begin(const Callbacks& callbacks) {
   server.on("/api/nameday",          HTTP_GET,  handleNameday);
   server.on("/api/space/show",       HTTP_POST, [] { cb.showSpace(); sendSky(); });
   server.on("/api/cal/show",         HTTP_POST, [] { cb.showCalendar(); sendSky(); });
+  server.on("/api/iss/alert",        HTTP_POST, handleIssAlert);
+  server.on("/api/iss/alert/test",   HTTP_POST, handleIssAlertTest);
   server.on("/api/iss/refresh",      HTTP_POST, [] { Iss::refresh(); sendSky(); });
   Ota::attachWeb(server);                // aktualizácia firmvéru (záložka Systém)
   server.onNotFound([] { server.send(404, "text/plain", "404"); });
