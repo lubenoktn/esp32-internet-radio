@@ -40,6 +40,7 @@ namespace {
     doc["sleepLeft"] = cb.sleepLeft();
     doc["asleep"]  = cb.asleep();
     doc["off"]     = cb.isOff();                // vypnuté rádio (v11.1)
+    doc["startVol"] = cb.startVol();           // hlasitosť po zapnutí, 255 = posledná
     doc["lang"]    = I18n::code();             // jazyk rozhrania (v11)
     doc["cal"]     = Namedays::calLabel(Namedays::calendar());
     {                                       // displej: jas, nočný režim, šetrič (v8)
@@ -562,6 +563,12 @@ void begin(const Callbacks& callbacks) {
   server.on("/api/idle",             HTTP_POST, handleIdle);
   server.on("/api/nameday",          HTTP_GET,  handleNameday);
   server.on("/api/lang",             HTTP_POST, handleLang);
+  server.on("/api/startvol",         HTTP_POST, [] {
+    int v = server.arg("v").toInt();
+    if (v < 0 || (v > VOLUME_MAX && v != START_VOL_LAST)) return fail("v = 0..21 / 255");
+    cb.setStartVol((uint8_t)v);
+    sendState();
+  });
   server.on("/api/power",            HTTP_POST, [] {
     cb.power(server.arg("on") == "1");
     sendState();

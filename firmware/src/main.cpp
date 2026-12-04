@@ -84,6 +84,7 @@ static void     showSleepCountdown();
 static bool     radioOff = false;
 static uint32_t offStart = 0;          // millis() začiatku odpočtu, 0 = neodpočítava sa
 static uint8_t  volRestore = VOLUME_DEFAULT;  // hlasitosť po zapnutí
+static uint8_t  startVol = START_VOL_DEFAULT;  // hlasitosť po zapnutí/štarte, START_VOL_LAST = posledná (v11.3)
 static uint8_t  volSteady = VOLUME_DEFAULT;   // hlasitosť pred začiatkom otáčania
 static uint32_t lastVolMs = 0;
 static const uint32_t POWER_OFF_MS = 3000;    // dĺžka odpočtu
@@ -524,6 +525,13 @@ static void webChanged() {
 static int     webCurrent() { return current; }
 static bool    webPlaying() { return playing; }
 static uint8_t webVolumeGet() { return volume; }
+
+static void webStartVol(uint8_t v) {
+  startVol = v == START_VOL_LAST ? v : min<uint8_t>(v, VOLUME_MAX);
+  prefs.putUChar("startVol", startVol);
+  if (radioOff) volume = startVol != START_VOL_LAST ? startVol : volRestore;
+}
+static uint8_t webStartVolGet() { return startVol; }
 static uint8_t webRotationGet() { return rotation; }
 
 static void webRotation(uint8_t r) {
@@ -663,7 +671,7 @@ static void powerOff() {
   UI::updateSleep(-1);
   sleepStopped = false;
   if (playing) { AudioPlayer::stop(); playing = false; }
-  volume = volRestore;                    // po zapnutí hrá ako predtým
+  volume = startVol != START_VOL_LAST ? startVol : volRestore;  // hlasitosť po zapnutí
   AudioPlayer::setVolume(volume);
   UI::setPowerOff(true);
   scheduleSave();
@@ -842,6 +850,8 @@ void setup() {
   prefs.begin("radio", false);
   current = constrain(prefs.getInt("station", 0), 0, Stations::count() - 1);
   volume  = prefs.getUChar("volume", VOLUME_DEFAULT);
+  startVol = prefs.getUChar("startVol", START_VOL_DEFAULT);
+  if (startVol != START_VOL_LAST) volume = min<uint8_t>(startVol, VOLUME_MAX);  // štartovacia hlasitosť
   rotation = prefs.getUChar("rotation", TFT_ROTATION) & 3;
   if (rotation != TFT_ROTATION) {
     UI::setRotation(rotation);
@@ -881,7 +891,8 @@ void setup() {
                           webIdleMask, webIdleMaskGet, webShowSpace, webShowCalendar,
                           webSleep, webSleepLeft, webAsleep,
                           webDisplay, webSetDisplay, webDisplayShow, webNight,
-                          webLangChanged, webPower, webOff };
+                          webLangChanged, webPower, webOff,
+                          webStartVol, webStartVolGet };
   WebUI::begin(cb);
   Ota::begin({ otaBefore, otaAfter });     // nahrávanie z VS Code cez WiFi
   UI::setAddress(WifiSetup::ip().c_str());

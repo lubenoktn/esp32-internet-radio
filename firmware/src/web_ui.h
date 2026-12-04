@@ -49,6 +49,8 @@ namespace WebUI {
     void (*langChanged)();                // zmenený jazyk / kalendár – prekresliť displej (v11)
     void (*power)(bool on);               // zapnúť / vypnúť rádio (v11.1)
     bool (*isOff)();                      // rádio je vypnuté
+    void (*setStartVol)(uint8_t v);       // hlasitosť po zapnutí, 255 = posledná (v11.3)
+    uint8_t (*startVol)();
   };
   void begin(const Callbacks& cb);
   void loop();
