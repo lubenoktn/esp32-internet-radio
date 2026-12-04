@@ -7,7 +7,8 @@ namespace WifiSetup {
 
   // Pokúsi sa pripojiť k uloženej sieti. Ak sa nepodarí, spustí
   // konfiguračný portál (AP "Radio-Setup", adresa 192.168.4.1).
-  bool begin(StatusFn status);
+  // portal: voliteľný výpis pre konfiguračný portál (inak sa použije status)
+  bool begin(StatusFn status, StatusFn portal = nullptr);
   bool connected();
   void resetSettings();   // vymaže uložené WiFi a reštartuje
   String ip();

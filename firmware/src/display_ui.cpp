@@ -14,6 +14,7 @@
 #include "clock.h"
 #include "saver_screen.h"
 #include "gfx_util.h"
+#include "boot_screen.h"
 #include <time.h>
 #include <SPI.h>
 #include <Adafruit_GFX.h>
@@ -395,6 +396,7 @@ static int    updPct = -1;
 static String updL1, updL2;
 
 void showUpdate(const char* line1, const char* line2, int pct) {
+  BootScreen::end();
   const int bx = 14, by = 128, bw = W - 28, bh = 22;
   if (view != View::Other || !updShown) {
     view = View::Other;
@@ -459,7 +461,15 @@ void showUpdate(const char* line1, const char* line2, int pct) {
   tft.print(LcdFont::tr(L("Nevypínaj rádio, kým nie je hotovo.", "Nevypínej rádio, dokud není hotovo.", "Do not switch off until done.")));
 }
 
+void bootBegin() {
+  view = View::Other;
+  BootScreen::begin(tft);
+}
+void bootStep(const char* textUtf8, int pct) { BootScreen::step(textUtf8, pct); }
+void bootEnd(uint32_t holdMs) { BootScreen::end(holdMs); }
+
 void showMessage(const char* line1, const char* line2) {
+  BootScreen::end();                     // bootovacia animácia už nesmie kresliť
   view = View::Other;
   updShown = false;
   tft.fillScreen(C_BG);
