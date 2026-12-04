@@ -50,6 +50,7 @@
 #include "iss_alert.h"
 #include "ota.h"
 #include "backup.h"
+#include "tls_mem.h"
 #include "saver_screen.h"
 #include <time.h>
 #include "namedays.h"
@@ -952,6 +953,7 @@ void setup() {
   delay(200);
   Serial.printf("\n=== Internetove radio v%s ===\n", Ota::version());
   Ota::bootCheck();                        // nová verzia po aktualizácii? (návrat pri pádoch)
+  TlsMem::begin();                         // HTTPS buffery do PSRAM (v11.10)
   // Kontrola pamäte (ESP32-S3 N16R8: 16 MB flash, 8 MB PSRAM)
   Serial.printf("[pamat] flash %u MB, PSRAM %s %u kB (volne %u kB), program max %u kB\n",
                 (unsigned)(ESP.getFlashChipSize() >> 20),

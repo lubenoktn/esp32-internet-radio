@@ -8,6 +8,7 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <math.h>
+#include <esp_heap_caps.h>
 #include <initializer_list>
 
 namespace {
@@ -71,7 +72,9 @@ namespace {
     if (!http.begin(client, url)) return false;
     int code = http.GET();
     if (code != 200) {
-      Serial.printf("[lietadla] HTTP %d (%s)\n", code, url);
+      Serial.printf("[lietadla] HTTP %d (%s), volna RAM %u kB, najvacsi blok %u kB\n", code, url,
+                    (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >> 10),
+                    (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >> 10));
       http.end();
       return false;
     }
