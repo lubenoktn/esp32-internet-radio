@@ -34,6 +34,17 @@ V menu je Stop/Hrať, Vypnúť, Uspať o 15–90 min (a Zrušiť, keď uspávani
 
 Podrž gombík → menu → *Uspať o 15–90 min*, alebo na webe 💤 Uspávanie. Poslednú minútu sa rádio postupne stišuje, potom prestane hrať a displej zhasne (v noci ostanú stlmené hodiny). Prvý dotyk gombíka len rozsvieti displej; hrať znova spustíš v menu *Hrať*, výberom stanice alebo na webe.
 
+## ⏰ Pripomienky (od verzie 11.11)
+
+Web → záložka **📢 Oznam** → **⏰ Pripomienky**: napíš text (napr. „Vyniesť smeti“), vyber **jednorazovo** (dátum a čas) alebo **opakovane** (dni v týždni a čas) a klikni *Pridať pripomienku*. Najviac 16 pripomienok, zmažeš ich 🗑.
+
+- V ten čas zaznie gong, rádio povie „Pripomienka: …“ a text ukáže veľkým písmom – aj keď je vypnuté alebo uspané.
+- **Klik** alebo otočenie gombíka pripomienku **potvrdí**, **dvojklik** ju zopakuje. Na webe sa dá potvrdiť tlačidlom ✔ *Potvrdiť*.
+- Nepotvrdená sa zopakuje (predvolene po 5 min, najviac 3×; nastaviteľné), potom ostane na displeji bez zvuku.
+- V **nočnom režime** len svieti na displeji bez zvuku (zaškrtnutím „aj v noci so zvukom“ aj so zvukom).
+- Hlasitosť a gong sú rovnaké ako pri oznamoch. Pripomienky sú aj v zálohe nastavení.
+- Adresa `http://radio.local/#pripom` otvorí rovno túto záložku.
+
 ## 📢 Oznam z webu (od verzie 11.7)
 
 Web → záložka **📢 Oznam**: napíš text (alebo klikni na rýchlu hlášku) a daj **Vyhlásiť** – napríklad z mobilu v inej izbe. Rádio stíši stanicu, zaznie gong, prečíta text (Google, jazyk podľa nastavenia SK/CZ/EN) a potom hrá ďalej. Na displeji sa text ukáže veľkým písmom.

@@ -87,6 +87,7 @@ namespace UI {
   void animateIssAlert();      // volať v každom loop() (obloha, blikanie)
 
   // Oznam z webu (v11.7): text veľkým písmom, čas prijatia, blikajúci okraj
-  void showAnnounce(const char* textUtf8, const char* whenUtf8);
+  // reminder = pripomienka (v11.11): iný nadpis a „klik = potvrdiť“
+  void showAnnounce(const char* textUtf8, const char* whenUtf8, bool reminder = false);
   void animateAnnounce();      // volať v každom loop()
 }
