@@ -63,6 +63,13 @@ jobs:
       - name: Inštalácia PlatformIO
         run: pip install --upgrade platformio esptool
 
+      - name: Knižnice
+        # Adafruit ST7735 si ako závislosť stiahne knižnicu SD z registra (pre AVR),
+        # ktorá prekryje SD z ESP32 frameworku a build padne. Preto ju zmažeme.
+        run: |
+          pio pkg install -d firmware -e esp32s3
+          rm -rf firmware/.pio/libdeps/esp32s3/SD
+
       - name: Build
         run: pio run -d firmware -e esp32s3
 
