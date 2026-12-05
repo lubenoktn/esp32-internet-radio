@@ -21,10 +21,11 @@
 #include <Adafruit_ST7789.h>
 #include "i18n.h"
 #include "qrcodegen.h"
+#include "shadow_tft.h"
 
 namespace {
   // displej s podporou slovenskej diakritiky (lcd_font.h)
-  LcdText<Adafruit_ST7789> tft(&SPI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
+  LcdText<ShadowTft<Adafruit_ST7789>> tft(&SPI, PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_RST);
 
   // Farby (RGB565)
   const uint16_t C_BG      = 0x0000;
@@ -356,6 +357,7 @@ namespace SaverScreen { extern void (*push)(GFXcanvas16& buf, int y0, int rows);
 namespace UI {
 
 void begin() {
+  tft.shadowBegin();             // kópia obrazu pre náhľad na webe (v11.15)
   pinMode(PIN_TFT_BL, OUTPUT);
   setBacklight(0);
 
@@ -382,7 +384,16 @@ void begin() {
   setBacklight(255);
 }
 
-void setBacklight(uint8_t level) { analogWrite(PIN_TFT_BL, level); }
+static uint8_t blLevel = 0;
+void setBacklight(uint8_t level) { blLevel = level; analogWrite(PIN_TFT_BL, level); }
+uint8_t backlight() { return blLevel; }
+
+const uint16_t* shadow(int& w, int& h, uint32_t& gen) {
+  w = min(W, (int)tft.FB_W);
+  h = min(H, (int)tft.FB_H);
+  gen = tft.shadowGen();
+  return tft.shadow();
+}
 
 void setRotation(uint8_t r) {
   tft.setRotation(r & 3);
