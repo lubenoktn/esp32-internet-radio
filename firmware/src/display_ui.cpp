@@ -922,10 +922,10 @@ void animateIssAlert() {
 static uint32_t nShownMs = 0, nLastBlink = 0;
 static bool     nBlink = false;
 
-void showAnnounce(const char* textUtf8, const char* whenUtf8) {
+void showAnnounce(const char* textUtf8, const char* whenUtf8, bool reminder) {
   view = View::Announce;
   tft.fillScreen(C_BG);
-  drawHeader(L("OZNAM", "OZNÁMENÍ", "MESSAGE"));
+  drawHeader(reminder ? L("PRIPOMIENKA", "PŘIPOMÍNKA", "REMINDER") : L("OZNAM", "OZNÁMENÍ", "MESSAGE"));
   paintClock();
   if (whenUtf8 && *whenUtf8)
     Gfx::printCentered(tft, W / 2, HEADER_H + 8, 1, C_DIM, LcdFont::tr(whenUtf8));
@@ -956,8 +956,11 @@ void showAnnounce(const char* textUtf8, const char* whenUtf8) {
     Gfx::printCentered(tft, W / 2, y, sz, C_TEXT, lines[i]);
 
   Gfx::printCentered(tft, W / 2, H - 12, 1, C_DIM,
-                     LcdFont::tr(L("klik = zavrieť, 2x klik = znova", "klik = zavřít, 2x klik = znovu",
-                                   "click = close, double = repeat")));
+                     LcdFont::tr(reminder
+                       ? L("klik = potvrdiť, 2x klik = znova", "klik = potvrdit, 2x klik = znovu",
+                           "click = confirm, double = repeat")
+                       : L("klik = zavrieť, 2x klik = znova", "klik = zavřít, 2x klik = znovu",
+                           "click = close, double = repeat")));
   nShownMs = millis();
   nLastBlink = 0;
   nBlink = false;

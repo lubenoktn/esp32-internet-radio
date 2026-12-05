@@ -57,6 +57,7 @@
 #include "i18n.h"
 #include "schedule.h"
 #include "announce.h"
+#include "reminder.h"
 
 enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert, Announce };
 
@@ -123,6 +124,10 @@ static String   annText, annWhen;
 static bool     annWasAsleep = false;    // po zavretí displej znova zhasne
 static uint32_t annShownMs = 0;
 static const uint32_t ANN_MAX_MS = 30UL * 60 * 1000;   // sám sa zavrie po 30 min
+static bool     annIsRem = false;        // na displeji je pripomienka (v11.11)
+
+// Pripomienky (v11.11): nepotvrdená sa po čase zopakuje
+static uint32_t remNextMs = 0;           // millis() ďalšieho zopakovania, 0 = nie
 
 static void setScreen(Screen s) {
   screen = s;
@@ -483,10 +488,12 @@ static void endIssAlert() {
 // ---------- Oznam z webu (v11.7) ----------
 static void showAnnounceScreen() {
   setScreen(Screen::Announce);
-  UI::showAnnounce(annText.c_str(), annWhen.c_str());
+  UI::showAnnounce(annText.c_str(), annWhen.c_str(), annIsRem);
 }
 
-static void startAnnounce(const String& text) {
+// Oznam aj pripomienka: displej + gong + hlas. sound = false -> len displej (pripomienka v noci).
+static void startAnnounceEx(const String& text, const String& speech, const String& when,
+                            bool reminder, bool sound) {
   Announce::Settings st = Announce::get();
   if (screen == Screen::IssAlert)       annWasAsleep = alertWasAsleep;
   else if (screen != Screen::Announce)  annWasAsleep = asleep;
@@ -496,15 +503,26 @@ static void startAnnounce(const String& text) {
   noticeUntil = 0;
   if (offStart) offStart = 0;              // práve sa vypínalo – zruš odpočet
   annText = text;
-  annWhen = Clock::valid() ? String(L("prijaté ", "přijato ", "received ")) + Clock::timeStr() : String();
+  annWhen = when;
+  annIsRem = reminder;
   annShownMs = millis();
   showAnnounceScreen();
+  if (!sound) {
+    Serial.println("[oznam] len displej (noc)");
+    return;
+  }
   // hlas aj pri vypnutom rádiu a v noci; potom stanica pokračuje (ak hrala)
   uint8_t v = st.vol ? st.vol : max<uint8_t>(volume, 8);
   const char* gong = st.gong ? Announce::gongPath() : nullptr;
-  bool voice = st.voice && text.length();
+  bool voice = st.voice && speech.length();
   Serial.printf("[oznam] hlasitost %u, gong %s, hlas %s\n", v, gong ? "ano" : "nie", voice ? "ano" : "nie");
-  if (gong || voice) AudioPlayer::announce(voice ? text.c_str() : "", v, gong);
+  if (gong || voice) AudioPlayer::announce(voice ? speech.c_str() : "", v, gong);
+}
+
+static void startAnnounce(const String& text) {
+  startAnnounceEx(text, text,
+                  Clock::valid() ? String(L("prijaté ", "přijato ", "received ")) + Clock::timeStr() : String(),
+                  false, true);
 }
 
 static void endAnnounce() {
@@ -514,6 +532,61 @@ static void endAnnounce() {
     if (isNight && disp.nightClock) showNightScreen();
   }
   annWasAsleep = false;
+  annIsRem = false;
+}
+
+// ---------- Pripomienky (v11.11) ----------
+static void showReminder(bool first) {
+  Reminder::Settings rs = Reminder::settings();
+  String text = Reminder::activeText();
+  String speech = String(L("Pripomienka: ", "Připomínka: ", "Reminder: ")) + text;
+  time_t at = Reminder::activeAt();
+  struct tm lt;
+  localtime_r(&at, &lt);
+  char hm[8];
+  snprintf(hm, sizeof(hm), "%02d:%02d", lt.tm_hour, lt.tm_min);
+  String when = String(L("pripomienka ", "připomínka ", "reminder ")) + hm;
+  bool sound = !isNight || rs.nightSound;
+  Serial.printf("[pripom] %s: %s%s\n", first ? "teraz" : "znova", text.c_str(), sound ? "" : " (noc, bez zvuku)");
+  startAnnounceEx(text, speech, when, true, sound);
+  remNextMs = 0;
+  if (rs.repeatMin && Reminder::activeLeft()) {
+    remNextMs = millis() + rs.repeatMin * 60000UL;
+    if (!remNextMs) remNextMs = 1;
+  }
+}
+
+static void startReminder(const Reminder::Item& it) {
+  Reminder::setActive(it.text, time(nullptr), Reminder::settings().repeats);
+  showReminder(true);
+}
+
+// Potvrdená (klik / web): už sa neopakuje
+static void ackReminder() {
+  if (!Reminder::active()) return;
+  Serial.println("[pripom] potvrdena");
+  Reminder::clearActive();
+  remNextMs = 0;
+}
+
+static void reminderLoop() {
+  if (Reminder::takeAck()) {
+    bool shown = screen == Screen::Announce && annIsRem;
+    ackReminder();
+    if (shown) endAnnounce();
+  }
+  if (remNextMs && Reminder::active() && (int32_t)(millis() - remNextMs) >= 0) {
+    remNextMs = 0;
+    uint8_t left = Reminder::activeLeft();
+    if (left) {
+      Reminder::setActive(Reminder::activeText(), Reminder::activeAt(), left - 1);
+      showReminder(false);
+    }
+  }
+  // posledné zopakovanie prebehlo a nik nepotvrdil: ostane na displeji, ďalej sa neopakuje
+  if (Reminder::active() && !remNextMs && !Reminder::activeLeft() &&
+      !(screen == Screen::Announce && annIsRem))
+    Reminder::clearActive();
 }
 
 // ---------- Plánované prepnutie stanice (v11.5) ----------
@@ -853,7 +926,14 @@ static void handleInput() {
       return;
     }
     if (screen == Screen::Announce) {      // oznam: 2x klik = znova, inak zavrieť
-      if (ev == ButtonEvent::DoubleClick) { Announce::repeat(); return; }
+      if (annIsRem) {                      // pripomienka: 2x klik = znova, inak potvrdiť
+        if (ev == ButtonEvent::DoubleClick && Reminder::active()) {
+          showReminder(false);
+          return;
+        }
+        ackReminder();
+      } else if (ev == ButtonEvent::DoubleClick) { Announce::repeat(); return; }
+      annIsRem = false;
       annWasAsleep = false;
       dimmed = false;
       showPlayingScreen();
@@ -1014,6 +1094,7 @@ void setup() {
   IssAlert::begin();
   Schedule::begin();
   Announce::begin();                       // oznam z webu (v11.7), vyrobí gong
+  Reminder::begin();                       // pripomienky (v11.11)
   WebUI::Callbacks cb = { webPlay, webStop, webVolume, webRemoved, webMoved,
                           webChanged, webCurrent, webPlaying, webVolumeGet,
                           webRotation, webRotationGet,
@@ -1113,6 +1194,13 @@ void loop() {
     }
     if (screen == Screen::Announce && millis() - annShownMs > ANN_MAX_MS) endAnnounce();
     bool alerting = screen == Screen::IssAlert || screen == Screen::Announce;
+
+    // Pripomienky (v11.11)
+    {
+      Reminder::Item ri;
+      if (Clock::valid() && Reminder::poll(time(nullptr), ri)) startReminder(ri);
+      reminderLoop();
+    }
 
     // Plánované prepnutie stanice (v11.5)
     {

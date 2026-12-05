@@ -72,6 +72,7 @@ td.r,th.r{text-align:right}
 .sky .big{font-size:22px;font-weight:600}
 .cal td{padding:3px 4px}.cal .we{color:var(--acc)}.cal .off{color:#f66}
 .chk{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px}
+.chk.hide{display:none}
 #moonC{float:left;margin-right:12px}
 .bar{height:22px;background:#262626;border:1px solid #3a3a3a;border-radius:8px;overflow:hidden;margin-top:10px}
 .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
@@ -150,6 +151,32 @@ textarea{width:100%;font:inherit;color:var(--text);background:#262626;border:1px
       </div>
     </div>
     <div class="row" style="margin-top:8px"><button class="sm" id="nQEdit">✎ Upraviť hlášky</button></div>
+  </div>
+  <div class="card">
+    <b>⏰ Pripomienky</b> <span class="dim" id="rCnt"></span>
+    <div id="rAct" class="hide" style="margin-top:8px;padding:8px;border:1px solid var(--warn,#e0a030);border-radius:8px">
+      <span id="rActTxt"></span> <button class="sm pri" id="rAck">✔ Potvrdiť</button>
+    </div>
+    <ul id="rList"></ul>
+    <input type="text" id="rText" maxlength="100" style="margin-top:8px;width:100%;box-sizing:border-box" placeholder="Na čo pripomenúť… (napr. Vyniesť smeti)">
+    <div class="row" style="margin-top:8px">
+      <select id="rOnce"><option value="1">jednorazovo</option><option value="0">opakovane</option></select>
+      <input type="date" id="rDate"><span id="rDays" class="chk hide" style="margin-top:0"></span>
+      <span class="dim">o</span><input type="time" id="rTime">
+      <button class="pri" id="rAdd">Pridať pripomienku</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <span class="dim">nepotvrdenú zopakovať</span>
+      <select id="rRep"><option value="0">nie</option><option value="2">po 2 min</option><option value="5">po 5 min</option>
+        <option value="10">po 10 min</option><option value="15">po 15 min</option><option value="30">po 30 min</option></select>
+      <select id="rCntSel"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option>
+        <option value="5">5×</option><option value="10">10×</option></select>
+      <label><input type="checkbox" id="rNight"> aj v noci so zvukom</label>
+    </div>
+    <div class="dim" style="margin-top:8px;font-size:13px" data-h="rHelp">V nastavený čas zaznie gong, rádio prečíta pripomienku
+      a ukáže ju veľkým písmom na displeji – aj keď je vypnuté alebo uspané. <b>Klik</b> na gombík (alebo ✔ Potvrdiť tu) ju potvrdí,
+      inak sa po nastavenom čase zopakuje. V nočnom režime len svieti na displeji, bez zvuku.
+      Jednorazová sa po pripomenutí sama zmaže. Hlasitosť a gong sú ako pri oznamoch (nižšie).</div>
   </div>
   <div class="card">
     <b>Nastavenia oznamu</b>
@@ -494,6 +521,16 @@ Rádio stíši stanicu, zaznie gong, prečíta text a potom hrá ďalej. Na disp
 <li>Rýchle hlášky si upravíš tlačidlom ✎ Upraviť hlášky (jedna na riadok, najviac 8). Hlasitosť oznamu, gong a čítanie nastavíš pod nimi.</li>
 <li>Na displeji ostane oznam, kým ho niekto nezavrie (najviac 30 minút).</li>
 </ul></div>
+  <div class="card" data-h="mRem"><b>⏰ Pripomienky</b>
+<p>V záložke <i>Oznam</i> → <i>Pripomienky</i> napíš text (napr. „Vyniesť smeti“), vyber <b>jednorazovo</b> (dátum a čas)
+alebo <b>opakovane</b> (dni v týždni a čas) a klikni <i>Pridať pripomienku</i>. Zmažeš ju 🗑.</p>
+<ul class="mu">
+<li>V ten čas zaznie gong, rádio povie „Pripomienka: …“ a text ukáže veľkým písmom – aj keď je vypnuté alebo uspané.</li>
+<li><b>Klik</b> alebo otočenie gombíka pripomienku <b>potvrdí</b>, <b>dvojklik</b> ju zopakuje. Potvrdiť sa dá aj na webe ✔ Potvrdiť.</li>
+<li>Nepotvrdená sa zopakuje (predvolene o 5 min, najviac 3×), potom ostane na displeji bez zvuku.</li>
+<li>V <b>nočnom režime</b> len svieti na displeji bez zvuku (dá sa zmeniť: „aj v noci so zvukom“).</li>
+<li>Ak bolo rádio v ten čas odpojené z prúdu dlhšie ako 15 min, jednorazová pripomienka prepadne.</li>
+</ul></div>
   <div class="card" data-h="mIss"><b>🛰️ Upozornenie na ISS</b>
 <p>Keď ho zapneš (záložka Vesmír), rádio pred preletom vesmírnej stanice ukáže odpočet, smer a dráhu na oblohe
 a môže povedať hlášku. Klik alebo otočenie ho zavrie. Keď je rádio vypnuté, upozorní len na displeji;
@@ -747,7 +784,7 @@ $('tA').onclick=()=>{tab('tA');airRefresh();};
 $('tV').onclick=()=>{tab('tV');skyRefresh();};
 $('tS').onclick=()=>{tab('tS');otaRefresh();};
 $('tH').onclick=()=>tab('tH');
-$('tN').onclick=()=>{tab('tN');annRefresh();};
+$('tN').onclick=()=>{tab('tN');annRefresh();remRefresh();};
 
 // ---------- Oznam z webu (v11.7) ----------
 let N=null,nEditing=false,nPoll=0;
@@ -1144,6 +1181,52 @@ $('bGo').onclick=async()=>{if(!BK||bkBusy||!confirm(T('Nahradiť všetky stanice
       await new Promise(res=>setTimeout(res,2000));}
     otaBusy=false;bkBusy=false;bTxt(T('Rádio sa zatiaľ neozvalo. Počkaj chvíľu a obnov stránku (alebo pozri displej).'),true);}
   catch(e){bkBusy=false;$('bGo').disabled=false;bTxt(esc(e.message||T('Zálohu sa nepodarilo nahrať.')),true);}};
+// ---------- Pripomienky (v11.11) ----------
+Object.assign(D,{"⏰ Pripomienky":["⏰ Připomínky","⏰ Reminders"],"✔ Potvrdiť":["✔ Potvrdit","✔ Confirm"],
+"@Na čo pripomenúť… (napr. Vyniesť smeti)":["Na co připomenout… (např. Vynést odpadky)","What to remind… (e.g. Take out the rubbish)"],
+"Pridať pripomienku":["Přidat připomínku","Add reminder"],"nepotvrdenú zopakovať":["nepotvrzenou zopakovat","repeat if not confirmed"],
+"nie":["ne","no"],"po 2 min":["po 2 min","after 2 min"],"po 5 min":["po 5 min","after 5 min"],"po 10 min":["po 10 min","after 10 min"],
+"po 15 min":["po 15 min","after 15 min"],"po 30 min":["po 30 min","after 30 min"],"aj v noci so zvukom":["i v noci se zvukem","sound also at night"],
+"Zatiaľ žiadna pripomienka.":["Zatím žádná připomínka.","No reminders yet."],"Pripomienka pridaná":["Připomínka přidána","Reminder added"],
+"Pripomienka zmazaná":["Připomínka smazána","Reminder deleted"],"Napíš text pripomienky.":["Napiš text připomínky.","Type the reminder text."],
+"Pripomienka potvrdená":["Připomínka potvrzena","Reminder confirmed"],
+"🔔 Čaká na potvrdenie ({0}): „{1}“":["🔔 Čeká na potvrzení ({0}): „{1}“","🔔 Waiting for confirmation ({0}): “{1}”"],
+"ešte {0}× zopakuje":["ještě {0}× zopakuje","{0} more repeats"]});
+Object.assign(HB,{"rHelp":["V nastavený čas zazní gong, rádio přečte připomínku\n      a ukáže ji velkým písmem na displeji – i když je vypnuté nebo uspané. <b>Klik</b> na knoflík (nebo ✔ Potvrdit zde) ji potvrdí,\n      jinak se po nastavené době zopakuje. V nočním režimu jen svítí na displeji, bez zvuku.\n      Jednorázová se po připomenutí sama smaže. Hlasitost a gong jsou jako u oznámení (níže).",
+"At the set time the chime plays, the radio reads the reminder aloud\n      and shows it in large letters on the display – even when it is off or asleep. <b>Click</b> the knob (or ✔ Confirm here) to confirm it,\n      otherwise it repeats after the set time. In night mode it only lights up on the display, without sound.\n      A one-time reminder deletes itself afterwards. Volume and chime are the same as for messages (below)."],
+"mRem":["<b>⏰ Připomínky</b>\n<p>V záložce <i>Oznámení</i> → <i>Připomínky</i> napiš text (např. „Vynést odpadky“), vyber <b>jednorázově</b> (datum a čas)\nnebo <b>opakovaně</b> (dny v týdnu a čas) a klikni <i>Přidat připomínku</i>. Smažeš ji 🗑.</p>\n<ul class=\"mu\">\n<li>V ten čas zazní gong, rádio řekne „Připomínka: …“ a text ukáže velkým písmem – i když je vypnuté nebo uspané.</li>\n<li><b>Klik</b> nebo otočení knoflíku připomínku <b>potvrdí</b>, <b>dvojklik</b> ji zopakuje. Potvrdit lze i na webu ✔ Potvrdit.</li>\n<li>Nepotvrzená se zopakuje (výchozí za 5 min, nejvýš 3×), pak zůstane na displeji bez zvuku.</li>\n<li>V <b>nočním režimu</b> jen svítí na displeji bez zvuku (lze změnit: „i v noci se zvukem“).</li>\n<li>Pokud bylo rádio v ten čas odpojené ze sítě déle než 15 min, jednorázová připomínka propadne.</li>\n</ul>",
+"<b>⏰ Reminders</b>\n<p>In the <i>Message</i> tab → <i>Reminders</i> type the text (e.g. “Take out the rubbish”), choose <b>once</b> (date and time)\nor <b>repeating</b> (weekdays and time) and click <i>Add reminder</i>. Delete it with 🗑.</p>\n<ul class=\"mu\">\n<li>At that time the chime plays, the radio says “Reminder: …” and shows the text in large letters – even when it is off or asleep.</li>\n<li>A <b>click</b> or turn of the knob <b>confirms</b> it, a <b>double-click</b> repeats it. You can also confirm it on the web with ✔ Confirm.</li>\n<li>If not confirmed it repeats (by default after 5 min, up to 3×), then stays on the display without sound.</li>\n<li>In <b>night mode</b> it only lights up on the display, without sound (can be changed: “sound also at night”).</li>\n<li>If the radio was unplugged for more than 15 min at that time, a one-time reminder is skipped.</li>\n</ul>"]});
+let R=null,rLang='';
+function rMask(){let m=0;document.querySelectorAll('#rDays input').forEach(c=>{if(c.checked)m|=+c.dataset.d;});return m;}
+function selVal(e,v){v=String(v);if(document.activeElement===e)return;if(![...e.options].some(o=>o.value===v)){const o=document.createElement('option');o.value=v;o.textContent=v;e.add(o);}e.value=v;}
+function renderRem(){
+  if(!R)return;
+  const L=R.list||[];
+  $('rCnt').textContent=L.length?'('+L.length+')':'';
+  $('rList').innerHTML=L.length?L.map(it=>`<li><div class="nm"><b>${esc(whenTxt(it))} – ${esc(it.text)}</b>
+    <small>${it.once?T('jednorazovo'):T('opakovane')}${!it.once&&it.next?' · '+T('najbližšie {0}',(+it.next.slice(8,10))+'. '+(+it.next.slice(5,7))+'. '+it.next.slice(11,16)):''}</small></div>
+    <button class="sm" data-id="${it.id}">🗑</button></li>`).join(''):'<li class="dim">'+T('Zatiaľ žiadna pripomienka.')+'</li>';
+  const a=R.active;$('rAct').classList.toggle('hide',!a);
+  if(a)$('rActTxt').innerHTML=T('🔔 Čaká na potvrdenie ({0}): „{1}“',hm(a.at),esc(a.text))+(a.left?' <span class="dim">'+T('ešte {0}× zopakuje',a.left)+'</span>':'');
+  selVal($('rRep'),R.rep);selVal($('rCntSel'),R.cnt);$('rNight').checked=R.night;
+  if(rLang!==LANG){rLang=LANG;const old=rMask();
+    $('rDays').innerHTML=DAYS().map((n,i)=>`<label><input type="checkbox" data-d="${1<<i}"${old&(1<<i)?' checked':''}> ${n}</label>`).join('');}
+  if(!$('rDate').value)$('rDate').value=ymd(new Date());
+  if(!$('rTime').value){const d=new Date(Date.now()+3600e3);$('rTime').value=String(d.getHours()).padStart(2,'0')+':00';}
+}
+async function remRefresh(){try{R=await api('/api/rem',null,'GET');renderRem();}catch(e){}}
+async function remAct(path,p,msg){try{R=await api(path,p);renderRem();if(msg)toast(msg);return true;}catch(e){toast(e.message||T('Chyba'),true);return false;}}
+$('rOnce').onchange=e=>{const o=e.target.value==='1';$('rDate').classList.toggle('hide',!o);$('rDays').classList.toggle('hide',o);};
+$('rList').onclick=e=>{const b=e.target.closest('button');if(b)remAct('/api/rem/del',{id:b.dataset.id},T('Pripomienka zmazaná'));};
+$('rAdd').onclick=async()=>{const once=$('rOnce').value,text=$('rText').value.trim();
+  if(!text)return toast(T('Napíš text pripomienky.'),true);
+  if(once==='0'&&!rMask())return toast(T('Vyber aspoň jeden deň.'),true);
+  if(await remAct('/api/rem/add',{text,once,date:$('rDate').value,time:$('rTime').value,days:rMask()},T('Pripomienka pridaná')))$('rText').value='';};
+$('rText').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('rAdd').click();}};
+$('rAck').onclick=async()=>{await remAct('/api/rem/ack',{},T('Pripomienka potvrdená'));setTimeout(remRefresh,1500);};
+$('rRep').onchange=e=>remAct('/api/rem/set',{rep:e.target.value},T('Uložené'));
+$('rCntSel').onchange=e=>remAct('/api/rem/set',{cnt:e.target.value},T('Uložené'));
+$('rNight').onchange=e=>remAct('/api/rem/set',{night:e.target.checked?1:0},T('Uložené'));
 let LANG='sk';
 const LI=()=>LANG==='cs'?0:LANG==='en'?1:-1;
 function T(s,...a){const i=LI();let r=i<0?s:((D[s]&&D[s][i])??s);
@@ -1165,14 +1248,14 @@ function applyLang(){
   $('lang').value=LANG;$('lang2').value=LANG;
 }
 async function setLang(p){try{S=await api('/api/lang',p);if(S.lang)LANG=S.lang;applyLang();render();
-  airRefresh();skyRefresh();otaRefresh();annRefresh();toast(T('Jazyk a kalendár uložené'));}catch(e){toast(e.message||T('Chyba'),true);}}
+  airRefresh();skyRefresh();otaRefresh();annRefresh();remRefresh();toast(T('Jazyk a kalendár uložené'));}catch(e){toast(e.message||T('Chyba'),true);}}
 $('lang').onchange=e=>setLang({lang:e.target.value});
 $('lang2').onchange=e=>setLang({lang:e.target.value});
 $('cal').onchange=e=>setLang({cal:e.target.value});
 $('calV').onchange=e=>setLang({cal:e.target.value});
 async function refresh(){if(otaBusy)return;try{S=await api('/api/state',null,'GET');
-  if(S.lang&&S.lang!==LANG){LANG=S.lang;applyLang();renderAir();renderSky();renderOta();}render();}catch(e){}}
-if(/^#(oznam|ozn|msg)/i.test(location.hash)){tab('tN');annRefresh();}
-refresh();setInterval(()=>{refresh();if(otaBusy)return;if(curTab==='tA')airRefresh();if(curTab==='tV')skyRefresh();if(curTab==='tS')otaRefresh();if(curTab==='tN'&&!nPoll)annRefresh();},5000);
+  if(S.lang&&S.lang!==LANG){LANG=S.lang;applyLang();renderAir();renderSky();renderOta();renderRem();}render();}catch(e){}}
+if(/^#(oznam|ozn|msg|pripom)/i.test(location.hash)){tab('tN');annRefresh();remRefresh();}
+refresh();setInterval(()=>{refresh();if(otaBusy)return;if(curTab==='tA')airRefresh();if(curTab==='tV')skyRefresh();if(curTab==='tS')otaRefresh();if(curTab==='tN'&&!nPoll)annRefresh();if(curTab==='tN')remRefresh();},5000);
 </script>
 </body></html>)HTML";

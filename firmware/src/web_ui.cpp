@@ -22,6 +22,7 @@
 #include "i18n.h"
 #include "schedule.h"
 #include "announce.h"
+#include "reminder.h"
 
 namespace {
   WebServer server(80);
@@ -406,6 +407,95 @@ namespace {
     sendSky();
   }
 
+  // ---------- Pripomienky (v11.11) ----------
+  void sendRem() {
+    JsonDocument doc;
+    time_t now = time(nullptr);
+    JsonArray a = doc["list"].to<JsonArray>();
+    for (int i = 0; i < Reminder::count(); i++) {
+      const Reminder::Item& it = Reminder::get(i);
+      JsonObject o = a.add<JsonObject>();
+      o["id"] = it.id;
+      o["once"] = it.once;
+      if (it.once) {
+        char b[12];
+        snprintf(b, sizeof(b), "%04d-%02d-%02d", it.year, it.month, it.day);
+        o["date"] = b;
+      } else {
+        o["days"] = it.days;
+      }
+      o["min"] = it.minute;
+      o["text"] = it.text;
+      if (Clock::valid()) {
+        time_t n = Reminder::next(it, now);
+        if (n) o["next"] = isoLocal(n);
+      }
+    }
+    Reminder::Settings rs = Reminder::settings();
+    doc["rep"] = rs.repeatMin;
+    doc["cnt"] = rs.repeats;
+    doc["night"] = rs.nightSound;
+    doc["max"] = Reminder::MAX;
+    doc["textMax"] = Reminder::TEXT_MAX;
+    if (Reminder::active()) {
+      JsonObject o = doc["active"].to<JsonObject>();
+      o["text"] = Reminder::activeText();
+      o["at"] = isoLocal(Reminder::activeAt());
+      o["left"] = Reminder::activeLeft();
+    }
+    String out;
+    serializeJson(doc, out);
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json; charset=utf-8", out);
+  }
+
+  // text, once = 1/0, date = RRRR-MM-DD, time = HH:MM, days = bity (1 pondelok .. 64 nedeľa)
+  void handleRemAdd() {
+    Reminder::Item it;
+    it.text = server.arg("text");
+    it.once = server.arg("once") != "0";
+    int hh = -1, mm = -1;
+    if (sscanf(server.arg("time").c_str(), "%d:%d", &hh, &mm) != 2 || hh < 0 || hh > 23 || mm < 0 || mm > 59)
+      return fail(L("Zadaj čas.", "Zadej čas.", "Enter a time."));
+    it.minute = hh * 60 + mm;
+    if (it.once) {
+      int y = 0, m = 0, d = 0;
+      sscanf(server.arg("date").c_str(), "%d-%d-%d", &y, &m, &d);
+      it.year = y; it.month = m; it.day = d;
+    } else {
+      it.days = server.arg("days").toInt() & 127;
+    }
+    const char* e = Reminder::add(it);
+    if (e) {
+      String w = e;
+      if (w == "full") return fail(L("Pripomienok je už maximum (16).", "Připomínek je už maximum (16).", "Too many reminders (max 16)."));
+      if (w == "text") return fail(L("Napíš text pripomienky.", "Napiš text připomínky.", "Type the reminder text."));
+      if (w == "past") return fail(L("Tento čas už bol.", "Tento čas už byl.", "That time has already passed."));
+      if (w == "days") return fail(L("Vyber aspoň jeden deň.", "Vyber aspoň jeden den.", "Pick at least one day."));
+      return fail(L("Zlý dátum.", "Špatné datum.", "Bad date."));
+    }
+    sendRem();
+  }
+
+  void handleRemDel() {
+    Reminder::remove(server.arg("id").toInt());
+    sendRem();
+  }
+
+  void handleRemSet() {
+    Reminder::Settings rs = Reminder::settings();
+    if (server.hasArg("rep"))   rs.repeatMin = constrain((int)server.arg("rep").toInt(), 0, 60);
+    if (server.hasArg("cnt"))   rs.repeats = constrain((int)server.arg("cnt").toInt(), 0, 10);
+    if (server.hasArg("night")) rs.nightSound = server.arg("night") == "1";
+    Reminder::setSettings(rs);
+    sendRem();
+  }
+
+  void handleRemAck() {
+    Reminder::requestAck();
+    sendRem();
+  }
+
   // ---------- Oznam z webu (v11.7) ----------
   void sendAnn() {
     Announce::Settings a = Announce::get();
@@ -711,6 +801,11 @@ void begin(const Callbacks& callbacks) {
   server.on("/api/ann",              HTTP_POST, handleAnn);
   server.on("/api/ann/repeat",       HTTP_POST, handleAnnRepeat);
   server.on("/api/ann/set",          HTTP_POST, handleAnnSet);
+  server.on("/api/rem",              HTTP_GET,  sendRem);          // pripomienky (v11.11)
+  server.on("/api/rem/add",          HTTP_POST, handleRemAdd);
+  server.on("/api/rem/del",          HTTP_POST, handleRemDel);
+  server.on("/api/rem/set",          HTTP_POST, handleRemSet);
+  server.on("/api/rem/ack",          HTTP_POST, handleRemAck);
   server.on("/api/iss/refresh",      HTTP_POST, [] { Iss::refresh(); sendSky(); });
   Ota::attachWeb(server);                // aktualizácia firmvéru (záložka Systém)
   Backup::attachWeb(server);             // záloha a obnova nastavení (v11.9)
