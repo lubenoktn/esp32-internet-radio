@@ -1,5 +1,7 @@
 # Krabička v2 – podľa skutočných dielov
 
+> Voliteľný variant. Ak chceš USB-C z boku a plytšiu krabičku, použi [v3](../v3). Rozdiel je v [prehľade](../README.md#ktorú-krabičku-vybrať).
+
 **Rozmery: 122 × 84 × 72 mm** (v1 mala 150 × 90 × 80 mm, takže v2 má asi o 30 % menší objem a spotrebuje asi o 25 % menej materiálu).
 
 ## Čo sa zmenilo oproti v1
@@ -18,7 +20,7 @@
 |---|---|
 | `stl/front.stl` | lícom dole, bez podpier (~100 cm³) |
 | `stl/lid.stl` | vonkajšou stranou dole |
-| `stl/knob.stl` | vrchom dole |
+| [`../gombiky/stl/gombik-A.stl`](../gombiky) | vrchom dole (odporúčaný gombík; pôvodný `stl/knob.stl` stojí ~6 mm nad panelom) |
 | `stl/clamp.stl` | naplocho |
 
 PLA alebo PETG (na západky reproduktora je lepší PETG), 0,2 mm vrstva, 3 obvody, 15–20 % výplň.

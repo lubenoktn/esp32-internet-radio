@@ -1,5 +1,7 @@
 # Krabička v3 – ESP32 otočené naprieč, USB-C z pravého boku
 
+> Voliteľný variant. Ak chceš USB-C zozadu, použi [v2](../v2). Rozdiel je v [prehľade](../README.md#ktorú-krabičku-vybrať).
+
 **Rozmery: 122 × 84 × 58 mm** (v2: 122 × 84 × 72 mm, takže je o 14 mm plytšia). Predný diel má ~84 cm³ (v2 ~100 cm³).
 
 ## Čo sa zmenilo oproti v2
@@ -13,7 +15,8 @@
 - Kontrola kolízií (ESP32 aj s lištami, plošák, zosilňovač, reproduktor, displej, enkodér oproti krabičke aj veku) prešla bez prekryvu.
 
 ## Tlač a montáž
-Rovnako ako vo v2: `front.stl` lícom dole bez podpier, `lid.stl` vonkajšou stranou dole, `knob.stl` vrchom dole, `clamp.stl` naplocho.
+Rovnako ako vo v2: `front.stl` lícom dole bez podpier, `lid.stl` vonkajšou stranou dole, `clamp.stl` naplocho.
+**Gombík:** použi [`../gombiky/stl/gombik-A.stl`](../gombiky) (kompakt Ø22, dosadne 1 mm nad čelo). Pôvodný `knob.stl` tu zostáva len pre úplnosť, stojí asi 6 mm nad panelom.
 Veko: 4× M3×10 samorezné. Displej: lišta + 2× M2×6.
 
 ## Premenné (začiatok `krabicka-v3.scad`)
