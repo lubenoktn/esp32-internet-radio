@@ -27,6 +27,7 @@ V menu je Stop/Hrať, Vypnúť, Uspať o 15–90 min (a Zrušiť, keď uspávani
 - **Vypnuté rádio** nehrá, ale ostáva vo WiFi: displej strieda počasie, lietadlá, vesmír a meniny a web funguje.
 - **Zapnúť:** na Práve hrá (alebo počasí) otoč doprava, alebo podrž gombík na inej obrazovke, alebo na webe ▶ Hrať.
 - **Hlasitosť po zapnutí** (aj po zapojení do zásuvky) sa nastavuje na webe: pevná (predvolene 6) alebo „ako naposledy“.
+- **Hlasitosť rastie rovnomerne** (od verzie 11.8): každý krok gombíka pridá rovnako 2,2 dB, krok 1 je potichu, ale počuť. Krivku si môžeš upraviť v `include/config.h` (`VOLUME_DB_TABLE`).
 - Po výpadku prúdu sa rádio vráti do stavu, v akom bolo – hrá alebo je vypnuté.
 
 ## 💤 Uspávanie
