@@ -7,6 +7,10 @@
 namespace UI {
   void begin();
   void setBacklight(uint8_t level);          // 0..255
+  uint8_t backlight();                       // posledná nastavená úroveň
+  // Kópia obrazu displeja pre náhľad na webe (v11.15): RGB565, riadok = 240 px.
+  // gen sa zmení pri každom prekreslení. nullptr = nie je PSRAM.
+  const uint16_t* shadow(int& w, int& h, uint32_t& gen);
   void setRotation(uint8_t r);               // 0..3 (po 90°), potom prekresli obrazovku
 
   void showMessage(const char* line1, const char* line2 = "");

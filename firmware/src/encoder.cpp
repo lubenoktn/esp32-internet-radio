@@ -29,6 +29,12 @@ namespace {
   bool     dblEnabled = false;
   bool     clickPending = false;
   uint32_t clickMs = 0;
+
+  // Virtuálny enkodér (web)
+  volatile int      vDelta = 0;
+  ButtonEvent       vQueue[4];
+  volatile uint8_t  vHead = 0, vTail = 0;
+  portMUX_TYPE      vMux = portMUX_INITIALIZER_UNLOCKED;
 }
 
 namespace Encoder {
@@ -48,11 +54,28 @@ int readDelta() {
   interrupts();
   int32_t detents = (c - consumed) / ENC_STEPS_PER_DETENT;
   consumed += detents * ENC_STEPS_PER_DETENT;
+  portENTER_CRITICAL(&vMux);
+  int v = vDelta; vDelta = 0;
+  portEXIT_CRITICAL(&vMux);
 #if ENC_REVERSE
-  return -detents;
+  return v - detents;
 #else
-  return detents;
+  return v + detents;
 #endif
+}
+
+void injectTurn(int delta) {
+  portENTER_CRITICAL(&vMux);
+  vDelta = constrain(vDelta + delta, -20, 20);
+  portEXIT_CRITICAL(&vMux);
+}
+
+void injectButton(ButtonEvent ev) {
+  if (ev == ButtonEvent::None) return;
+  portENTER_CRITICAL(&vMux);
+  uint8_t n = (vTail + 1) & 3;
+  if (n != vHead) { vQueue[vTail] = ev; vTail = n; }
+  portEXIT_CRITICAL(&vMux);
 }
 
 bool buttonHeld() { return btnDown; }
@@ -68,6 +91,15 @@ int32_t rawCount() {
 
 ButtonEvent pollButton() {
   uint32_t now = millis();
+  if (vHead != vTail) {                      // udalosť z webu
+    portENTER_CRITICAL(&vMux);
+    ButtonEvent ev = vQueue[vHead];
+    vHead = (vHead + 1) & 3;
+    portEXIT_CRITICAL(&vMux);
+    // obrazovka bez dvojkliku: dvojklik = dva obyčajné kliky
+    if (ev == ButtonEvent::DoubleClick && !dblEnabled) { injectButton(ButtonEvent::Click); ev = ButtonEvent::Click; }
+    return ev;
+  }
   bool pressed = digitalRead(PIN_ENC_SW) == LOW;
 
   if (pressed != lastRead) { lastRead = pressed; btnChangeMs = now; }

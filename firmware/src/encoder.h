@@ -20,4 +20,8 @@ namespace Encoder {
   // s oneskorením BTN_DOUBLE_CLICK_MS (čaká sa, či nepríde druhý).
   void setDoubleClick(bool on);
   int32_t rawCount();     // surový počet krokov (diagnostika)
+  // Virtuálny enkodér z webu (v11.15): otočenie o delta cvakov / udalosť tlačidla.
+  // Spracujú sa v loop() rovnako ako skutočné otočenie a stlačenie.
+  void injectTurn(int delta);
+  void injectButton(ButtonEvent ev);
 }

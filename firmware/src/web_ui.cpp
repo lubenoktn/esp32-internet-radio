@@ -25,6 +25,7 @@
 #include "schedule.h"
 #include "announce.h"
 #include "reminder.h"
+#include "screen_web.h"
 #include "senior.h"
 
 namespace {
@@ -819,6 +820,7 @@ void begin(const Callbacks& callbacks) {
   Stats::attachWeb(server);              // štatistiky počúvania (v11.12)
   Senior::attachWeb(server);             // režim pre seniorov (v11.14)
   Catalog::attachWeb(server);            // katalóg žánrov a krajín na rádiu (v11.13)
+  ScreenWeb::attachWeb(server);          // náhľad displeja + virtuálny enkodér (v11.15)
   server.onNotFound([] { server.send(404, "text/plain", "404"); });
   server.begin();
   Serial.printf("[web] http://%s\n", WiFi.localIP().toString().c_str());
