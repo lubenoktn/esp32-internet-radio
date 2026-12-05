@@ -20,6 +20,7 @@
 #include <ArduinoJson.h>
 #include "i18n.h"
 #include "schedule.h"
+#include "announce.h"
 
 namespace {
   WebServer server(80);
@@ -404,6 +405,68 @@ namespace {
     sendSky();
   }
 
+  // ---------- Oznam z webu (v11.7) ----------
+  void sendAnn() {
+    Announce::Settings a = Announce::get();
+    JsonDocument doc;
+    doc["vol"] = a.vol;
+    doc["gong"] = a.gong;
+    doc["voice"] = a.voice;
+    doc["custom"] = a.quickCustom;
+    JsonArray q = doc["quick"].to<JsonArray>();
+    for (int i = 0; i < a.quickN; i++) q.add(a.quick[i]);
+    doc["last"] = Announce::lastText();
+    if (Announce::lastAt() > 100000) doc["lastAt"] = isoLocal(Announce::lastAt());
+    doc["speech"] = AudioPlayer::lastSpeechOk();     // -1 hovorí / nebola, 0 bez hlasu, 1 OK
+    doc["speaking"] = AudioPlayer::speaking();
+    doc["gongOk"] = Announce::gongPath() != nullptr;
+    doc["max"] = Announce::TEXT_MAX;
+    doc["quickMax"] = Announce::QUICK_MAX;
+    doc["volMax"] = VOLUME_MAX;
+    String out;
+    serializeJson(doc, out);
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json; charset=utf-8", out);
+  }
+
+  void handleAnn() {
+    String t = server.arg("text");
+    t.trim();
+    if (!t.length()) return fail(L("Napíš text oznamu.", "Napiš text oznámení.", "Type a message."));
+    Announce::request(t);
+    sendAnn();
+  }
+
+  void handleAnnRepeat() {
+    if (!Announce::repeat()) return fail(L("Zatiaľ nebol žiadny oznam.", "Zatím nebylo žádné oznámení.", "No message yet."));
+    sendAnn();
+  }
+
+  // vol, gong, voice, quick = hlášky oddelené novým riadkom, reset = 1 predvolené hlášky
+  void handleAnnSet() {
+    Announce::Settings a = Announce::get();
+    if (server.hasArg("vol"))   a.vol = constrain((int)server.arg("vol").toInt(), 0, VOLUME_MAX);
+    if (server.hasArg("gong"))  a.gong = server.arg("gong") != "0";
+    if (server.hasArg("voice")) a.voice = server.arg("voice") != "0";
+    if (server.hasArg("quick")) {
+      String all = server.arg("quick");
+      a.quickN = 0;
+      int from = 0;
+      while (from <= (int)all.length() && a.quickN < Announce::QUICK_MAX) {
+        int nl = all.indexOf('\n', from);
+        if (nl < 0) nl = all.length();
+        String line = all.substring(from, nl);
+        line.trim();
+        if (line.length()) a.quick[a.quickN++] = line;
+        from = nl + 1;
+      }
+      a.quickCustom = true;
+    }
+    Announce::set(a);
+    if (server.arg("reset") == "1") Announce::resetQuick();
+    sendAnn();
+  }
+
   void handleIssAlertTest() {
     if (!IssAlert::test()) return fail(L("Zatiaľ nepoznám žiadny prelet ISS.", "Zatím neznám žádný přelet ISS.", "No ISS pass known yet."));
     sendSky();
@@ -643,6 +706,10 @@ void begin(const Callbacks& callbacks) {
   server.on("/api/cal/show",         HTTP_POST, [] { cb.showCalendar(); sendSky(); });
   server.on("/api/iss/alert",        HTTP_POST, handleIssAlert);
   server.on("/api/iss/alert/test",   HTTP_POST, handleIssAlertTest);
+  server.on("/api/ann",              HTTP_GET,  sendAnn);          // oznam (v11.7)
+  server.on("/api/ann",              HTTP_POST, handleAnn);
+  server.on("/api/ann/repeat",       HTTP_POST, handleAnnRepeat);
+  server.on("/api/ann/set",          HTTP_POST, handleAnnSet);
   server.on("/api/iss/refresh",      HTTP_POST, [] { Iss::refresh(); sendSky(); });
   Ota::attachWeb(server);                // aktualizácia firmvéru (záložka Systém)
   server.onNotFound([] { server.send(404, "text/plain", "404"); });

@@ -16,4 +16,9 @@ namespace AudioPlayer {
   // potrebuje internet), potom pokračuje v hraní stanice. vol = hlasitosť hlášky.
   void speak(const char* textUtf8, uint8_t vol);
   bool speaking();             // práve hovorí
+  // Oznam z webu (v11.7): stanica stíchne, zaznie gong (súbor gongPath v LittleFS,
+  // nullptr = bez gongu), potom TTS text (prázdny = len gong), potom hrá ďalej.
+  void announce(const char* textUtf8, uint8_t vol, const char* gongPath);
+  // Výsledok poslednej hlášky: -1 ešte beží / nebola, 0 hlas sa nepodaril, 1 OK
+  int8_t lastSpeechOk();
 }

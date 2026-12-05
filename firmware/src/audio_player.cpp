@@ -16,6 +16,7 @@
 // ---------------------------------------------------------------
 #include <Audio.h>
 #include <WiFi.h>
+#include <LittleFS.h>
 
 static Audio             audio;
 static SemaphoreHandle_t mtx;
@@ -29,6 +30,8 @@ static String   cmdSpeak;            // hláška (od verzie 10)
 static uint32_t speakGen = 0;
 static int      speakVol = VOLUME_DEFAULT;
 static volatile bool speakingNow = false;
+static String   cmdGong;             // oznam (v11.7): gong pred hláškou, "" = bez gongu
+static volatile int8_t speechOk = -1;
 
 // stav pre displej/web (chránené mtx)
 static char     title[160] = "";
@@ -69,7 +72,8 @@ static void audioCtl(void*) {
   uint8_t  tries = 0;
   uint32_t doneSpeak = 0, speakStart = 0;
   bool     speakingTts = false;
-  String   speech;
+  bool     gongNow = false;              // práve znie gong, po ňom hláška
+  String   speech, gong;
 
   for (;;) {
     // 1) prevezmi príkazy
@@ -80,7 +84,7 @@ static void audioCtl(void*) {
     if (gen != doneGen) url = cmdUrl;
     uint32_t sg = speakGen;
     int      sv = speakVol;
-    if (sg != doneSpeak) speech = cmdSpeak;
+    if (sg != doneSpeak) { speech = cmdSpeak; gong = cmdGong; cmdGong = ""; }
     xSemaphoreGive(mtx);
 
     if (v != vol) { vol = v; audio.setVolume(vol); }
@@ -94,21 +98,49 @@ static void audioCtl(void*) {
       retryMs = 0;
       lastTry = millis() - 100000;           // pripoj hneď
       speakingTts = false;                   // nová stanica preruší hlášku
+      gongNow = false;
       speakingNow = false;
     }
 
-    // 1b) hlasová hláška: stanica sa preruší, po hláške sa znova pripojí
+    // 1b) hlasová hláška: stanica sa preruší, po hláške sa znova pripojí.
+    //     Oznam (v11.7) má pred hláškou gong zo súboru v LittleFS.
     if (sg != doneSpeak) {
       doneSpeak = sg;
       audio.stopSong();
       audio.setVolume(sv);
       vol = -1;                              // po hláške vráť hlasitosť rádia
-      Serial.printf("[audio] hlaska: %s\n", speech.c_str());
-      speakingTts = audio.connecttospeech(speech.c_str(), I18n::code());
-      if (!speakingTts) Serial.println("[audio] hlasku sa nepodarilo stiahnut");
-      speakingNow = speakingTts;
+      speechOk = -1;
+      speakingTts = false;
+      gongNow = gong.length() && audio.connecttoFS(LittleFS, gong.c_str());
+      if (gong.length() && !gongNow) Serial.printf("[audio] gong %s sa nepodarilo pustit\n", gong.c_str());
+      speakingNow = true;
       speakStart = millis();
-      if (!speakingTts) lastTry = millis() - 100000;
+      if (!gongNow) speakStart -= 100000;    // bez gongu rovno hláška
+    }
+    if (gongNow) {
+      bool done = (!audio.isRunning() && millis() - speakStart > 300) ||
+                  millis() - speakStart > 8000;
+      if (!done) { audio.loop(); vTaskDelay(1); continue; }
+      gongNow = false;
+      audio.stopSong();
+      speakStart -= 100000;                  // teraz hláška
+    }
+    if (speakingNow && !speakingTts && (int32_t)(millis() - speakStart) > 50000) {
+      // hláška (po gongu alebo hneď); prázdny text = len gong
+      if (speech.length() && WiFi.isConnected()) {
+        Serial.printf("[audio] hlaska: %s\n", speech.c_str());
+        speakingTts = audio.connecttospeech(speech.c_str(), I18n::code());
+        if (!speakingTts) Serial.println("[audio] hlasku sa nepodarilo stiahnut");
+      }
+      speechOk = speakingTts ? 1 : (speech.length() ? 0 : 1);
+      speakStart = millis();
+      if (!speakingTts) {                    // nič nehovorí – stanica hneď naspäť
+        speakingNow = false;
+        tries = 0;
+        retryMs = 0;
+        lastTry = millis() - 100000;
+        continue;
+      }
     }
     if (speakingTts) {
       bool done = (!audio.isRunning() && millis() - speakStart > 800) ||
@@ -202,10 +234,21 @@ void speak(const char* text, uint8_t vol) {
   cmdSpeak = text;
   if (cmdSpeak.length() > 190) cmdSpeak = cmdSpeak.substring(0, 190);   // limit Google TTS
   speakVol = min<int>(vol, VOLUME_MAX);
+  cmdGong = "";
   speakGen++;
   xSemaphoreGive(mtx);
 }
 bool speaking() { return speakingNow; }
+void announce(const char* text, uint8_t vol, const char* gongPath) {
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  cmdSpeak = text ? text : "";
+  if (cmdSpeak.length() > 190) cmdSpeak = cmdSpeak.substring(0, 190);
+  cmdGong = gongPath ? gongPath : "";
+  speakVol = min<int>(vol, VOLUME_MAX);
+  speakGen++;
+  xSemaphoreGive(mtx);
+}
+int8_t lastSpeechOk() { return speechOk; }
 const char* streamTitle() {
   xSemaphoreTake(mtx, portMAX_DELAY);
   if (title[0])         strlcpy(titleOut, title, sizeof(titleOut));
@@ -414,6 +457,8 @@ bool isPlaying()          { return playing; }
 void setVolume(uint8_t v) { Serial.printf("[audio] volume: %u\n", v); }
 void speak(const char* t, uint8_t) { Serial.printf("[audio] hlaska (atrapa): %s\n", t); }
 bool speaking()           { return false; }
+void announce(const char* t, uint8_t, const char*) { Serial.printf("[audio] oznam (atrapa): %s\n", t); }
+int8_t lastSpeechOk()     { return 0; }
 const char* streamTitle() {
   xSemaphoreTake(mtx, portMAX_DELAY);
   strlcpy(titleOut, title.c_str(), sizeof(titleOut));

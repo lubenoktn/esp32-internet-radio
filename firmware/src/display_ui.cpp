@@ -43,7 +43,7 @@ namespace {
   int lastSel = -1, lastPlay = -1;
   int lastRssi = 1, lastConn = -1;
 
-  enum class View { Other, List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert };
+  enum class View { Other, List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert, Announce };
   View view = View::Other;
   String lastClock, lastDate;   // naposledy nakreslené
   String knownClock = "--:--", knownDate;
@@ -915,6 +915,64 @@ void animateIssAlert() {
     }
     SpaceScreen::drawSkyFrame(*s, aView, now, C_BG);
     tft.drawRGBBitmap(W - s->width() - 8, HEADER_H + 74, s->getBuffer(), s->width(), s->height());
+  }
+}
+
+// ---------------- Oznam z webu (v11.7) ----------------
+static uint32_t nShownMs = 0, nLastBlink = 0;
+static bool     nBlink = false;
+
+void showAnnounce(const char* textUtf8, const char* whenUtf8) {
+  view = View::Announce;
+  tft.fillScreen(C_BG);
+  drawHeader(L("OZNAM", "OZNÁMENÍ", "MESSAGE"));
+  paintClock();
+  if (whenUtf8 && *whenUtf8)
+    Gfx::printCentered(tft, W / 2, HEADER_H + 8, 1, C_DIM, LcdFont::tr(whenUtf8));
+
+  // najväčšie písmo, do ktorého sa text zmestí (zalomený po slovách)
+  static char lcd[200];
+  LcdFont::convert(textUtf8 ? textUtf8 : "", lcd, sizeof(lcd));
+  const int top = HEADER_H + 22, bottom = H - 20, avail = bottom - top;
+  static char lines[12][40];
+  int n = -1;
+  uint8_t sz = 4;
+  for (; sz >= 1; sz--) {
+    int lh = 8 * sz + (sz >= 3 ? 6 : 4);
+    int maxL = min(12, (avail + (lh - 8 * sz)) / lh);
+    n = Gfx::wrap(lcd, (W - 12) / (6 * sz), lines, maxL);
+    if (n > 0) break;
+    if (sz == 1) { n = Gfx::wrap(lcd, (W - 12) / 6, lines, maxL); break; }
+  }
+  if (sz < 1) sz = 1;
+  if (n < 0) {                              // ani najmenšie písmo – ukáž, čo sa zmestí
+    int lh = 12, maxL = min(12, avail / lh);
+    Gfx::wrap(lcd, (W - 12) / 6, lines, maxL);
+    n = maxL;
+  }
+  int lh = 8 * sz + (sz >= 3 ? 6 : 4);
+  int y = top + (avail - (n * lh - (lh - 8 * sz))) / 2;
+  for (int i = 0; i < n; i++, y += lh)
+    Gfx::printCentered(tft, W / 2, y, sz, C_TEXT, lines[i]);
+
+  Gfx::printCentered(tft, W / 2, H - 12, 1, C_DIM,
+                     LcdFont::tr(L("klik = zavrieť, 2x klik = znova", "klik = zavřít, 2x klik = znovu",
+                                   "click = close, double = repeat")));
+  nShownMs = millis();
+  nLastBlink = 0;
+  nBlink = false;
+  animateAnnounce();
+}
+
+void animateAnnounce() {
+  if (view != View::Announce) return;
+  uint32_t now = millis();
+  // prvých 20 s bliká okraj
+  if (now - nLastBlink >= 450 && (now - nShownMs < 20000 || nBlink)) {
+    nLastBlink = now;
+    nBlink = !nBlink && now - nShownMs < 20000;
+    uint16_t c = nBlink ? C_ACCENT : C_BG;
+    for (int i = 0; i < 3; i++) tft.drawRect(i, HEADER_H + i, W - 2 * i, H - HEADER_H - 2 * i, c);
   }
 }
 
