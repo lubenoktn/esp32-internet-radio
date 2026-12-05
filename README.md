@@ -8,11 +8,12 @@ Celé sa ovláda jedným enkodérom a cez webovú stránku `http://radio.local` 
 |---|---|---|---|
 | ![Počasie](docs/img/pocasie-nahlad.gif) | ![Lietadlá](docs/img/lietadla-nahlad.gif) | ![Vesmír a meniny](docs/img/vesmir-meniny-nahlad.gif) | ![Šetrič](docs/img/setric-nocny-nahlad.gif) |
 
-> **Stav:** firmvér verzia 8. Displej, ovládanie, web, počasie, lietadlá, vesmír, meniny, nočný režim, šetrič a aktualizácia cez WiFi fungujú.
-> **Zvuk zatiaľ nie** – zosilňovač MAX98357A je zapojený a pripravený v kóde, prehrávanie streamov cez I2S je ďalší krok.
+> **Stav:** firmvér verzia 9. Od v9 rádio **naozaj hrá** – MP3, AAC aj HLS streamy cez zosilňovač MAX98357A (I2S).
+> Displej, ovládanie, web, počasie, lietadlá, vesmír, meniny, nočný režim, šetrič a aktualizácia cez WiFi fungujú.
 
 ## Čo to vie
 
+- **Zvuk** – MP3, AAC/AAC+, HLS (.m3u8), FLAC, Opus, Vorbis a playlisty .m3u/.pls cez I2S zosilňovač MAX98357A. Hlasitosť gombíkom aj na webe, názov skladby priamo zo streamu, po výpadku sa stanica pripojí sama. Bez zosilňovača rádio funguje ďalej, len nič nepočuť.
 - **Stanice** – zoznam až 60 staníc, výber gombíkom. Na webe vyhľadávanie v katalógu [radio-browser.info](https://www.radio-browser.info) (desaťtisíce staníc), pridanie jedným klikom, premenovanie, poradie.
 - **Práve hrá** – názov stanice a skladby, čas, dátum, teplota, meniny a sviatok.
 - **Počasie** – [Open-Meteo](https://open-meteo.com) (bez registrácie), animované ikony, predpoveď na 3 dni, miesto si nastavíš na webe.
@@ -32,7 +33,7 @@ Celé sa ovláda jedným enkodérom a cez webovú stránku `http://radio.local` 
 | ESP32-S3 N16R8 (DevKitC-1) | 16 MB flash, 8 MB PSRAM |
 | Displej 1,3" ST7789 240×240 | SPI, modul bez CS pinu (MJ130T-240240) |
 | Rotačný enkodér KY-040 | s tlačidlom |
-| Zosilňovač MAX98357A | I2S, mono, 3 W (zvuk zatiaľ neaktívny) |
+| Zosilňovač MAX98357A | I2S, mono, 3 W |
 | Reproduktor Ø40 mm, 4–8 Ω | |
 | Plošák 5×7 cm, ženské lišty, káble | |
 
@@ -93,7 +94,6 @@ docs/         obrázky a článok o projekte
 
 ## Plány
 
-- 🔊 zvuk cez MAX98357A (prehrávanie MP3/AAC streamov)
 - ⏰ budík so stanicou a postupným zosilnením
 - 🛰️ upozornenie pred viditeľným preletom ISS
 - 🌡️ teplota a vlhkosť v izbe (senzor AHT20)
@@ -105,5 +105,5 @@ Krátky príbeh projektu: [docs/clanok.md](docs/clanok.md).
 
 ## Licencia
 
-[MIT](LICENSE). Knižnica SGP4 v `firmware/lib/sgp4` pochádza z balíka [python-sgp4](https://github.com/brandon-rhodes/python-sgp4) (MIT).
+[MIT](LICENSE). Zvuk používa knižnicu [ESP32-audioI2S](https://github.com/schreibfaul1/ESP32-audioI2S) (GPL-3.0), ktorá sa sťahuje pri builde – hotový firmvér s ňou teda podlieha GPL-3.0. Knižnica SGP4 v `firmware/lib/sgp4` pochádza z balíka [python-sgp4](https://github.com/brandon-rhodes/python-sgp4) (MIT).
 Dáta: Open-Meteo (CC BY 4.0), adsb.lol (ODbL), CelesTrak, radio-browser.info.

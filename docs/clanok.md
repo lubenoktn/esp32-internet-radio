@@ -35,6 +35,6 @@ Elektronika zatiaľ žije na breadboarde, ale krabička je navrhnutá: retro sto
 
 ## Čo ďalej
 
-Najväčší krok ešte len príde: **zvuk**. Zosilňovač je zapojený, kód je naň pripravený, chýba zapnúť prehrávanie streamov. Potom budík so stanicou, ktorá sa ráno pomaly zosilňuje, upozornenie pred preletom ISS a senzor teploty v izbe.
+Vo verzii 9 prišiel najväčší krok: **zvuk**. Rádio prehrá MP3, AAC aj HLS streamy cez zosilňovač MAX98357A, názov skladby berie priamo zo streamu a pri uspávaní sa pomaly stíši. Ďalej príde budík so stanicou, ktorá sa ráno pomaly zosilňuje, upozornenie pred preletom ISS a senzor teploty v izbe.
 
 Kód, zapojenie aj model krabičky sú v tomto repozitári. Ak si to postavíš, budem rád, keď dáš vedieť. 📻

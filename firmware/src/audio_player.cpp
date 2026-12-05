@@ -3,31 +3,169 @@
 
 #if AUDIO_ENABLED
 // ---------------------------------------------------------------
-//  Skutočný prehrávač – zapne sa v config.h (AUDIO_ENABLED 1)
-//  a v platformio.ini do lib_deps pridaj:
-//     https://github.com/schreibfaul1/ESP32-audioI2S.git
-//  Názov skladby posiela knižnica cez audio_showstreamtitle().
+//  Skutočný prehrávač (od verzie 9) – knižnica ESP32-audioI2S.
+//  MP3, AAC/AAC+, HLS (.m3u8), FLAC, Opus, Vorbis; playlisty .m3u/.pls.
+//  Výstup: I2S -> MAX98357A (BCLK, LRC, DIN). Keď modul nie je
+//  pripojený, I2S posiela dáta "do prázdna" a rádio funguje ďalej.
+//
+//  Všetky volania knižnice robí jedna vlastná úloha (audioCtl),
+//  aby hlavná slučka (displej, enkodér, web) nikdy nečakala na sieť
+//  a zvuk nesekal, keď sa kreslí. Ostatné časti programu jej len
+//  posielajú príkazy (hraj / stop / hlasitosť).
 // ---------------------------------------------------------------
 #include <Audio.h>
+#include <WiFi.h>
 
-static Audio audio;
-static char  title[160] = "";
+static Audio             audio;
+static SemaphoreHandle_t mtx;
 
-void audio_showstreamtitle(const char* info) {
-  strlcpy(title, info, sizeof(title));
+// príkazy z hlavnej slučky (chránené mtx)
+static String   cmdUrl;
+static uint32_t cmdGen = 0;          // zvýši sa pri play() aj stop()
+static bool     wantPlay = false;
+static int      wantVol = VOLUME_DEFAULT;
+
+// stav pre displej/web (chránené mtx)
+static char     title[160] = "";
+static char     titleOut[160];
+static uint8_t  state = 0;           // 0 stojí, 1 pripája sa, 2 hrá, 3 chyba (skúša znova)
+
+static void setTitle(const char* t) {
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  strlcpy(title, t ? t : "", sizeof(title));
+  xSemaphoreGive(mtx);
+}
+
+static void onAudioInfo(Audio::msg_t m) {
+  switch (m.e) {
+    case Audio::evt_streamtitle:
+      Serial.printf("[audio] skladba: %s\n", m.msg);
+      setTitle(m.msg);
+      break;
+    case Audio::evt_name:     Serial.printf("[audio] stanica: %s\n", m.msg); break;
+    case Audio::evt_bitrate:  Serial.printf("[audio] bitrate: %s\n", m.msg); break;
+    case Audio::evt_eof:      Serial.printf("[audio] koniec: %s\n", m.msg); break;
+    case Audio::evt_info:
+    case Audio::evt_log:
+#if AUDIO_DEBUG
+      Serial.printf("[audio] %s\n", m.msg);
+#endif
+      break;
+    default: break;
+  }
+}
+
+static void audioCtl(void*) {
+  uint32_t doneGen = 0;
+  String   url;
+  bool     playingWanted = false;
+  int      vol = -1;
+  uint32_t lastTry = 0, runSince = 0, retryMs = 0;
+  uint8_t  tries = 0;
+
+  for (;;) {
+    // 1) prevezmi príkazy
+    xSemaphoreTake(mtx, portMAX_DELAY);
+    uint32_t gen = cmdGen;
+    bool     want = wantPlay;
+    int      v = wantVol;
+    if (gen != doneGen) url = cmdUrl;
+    xSemaphoreGive(mtx);
+
+    if (v != vol) { vol = v; audio.setVolume(vol); }
+
+    if (gen != doneGen) {                    // nová stanica alebo stop
+      doneGen = gen;
+      playingWanted = want;
+      audio.stopSong();
+      setTitle("");
+      tries = 0;
+      retryMs = 0;
+      lastTry = millis() - 100000;           // pripoj hneď
+    }
+
+    // 2) pripojenie a obnova po výpadku
+    if (playingWanted) {
+      if (audio.isRunning()) {
+        if (!runSince) runSince = millis();
+        if (millis() - runSince > 30000) { tries = 0; retryMs = 0; }   // hrá stabilne
+        if (state != 2) { xSemaphoreTake(mtx, portMAX_DELAY); state = 2; xSemaphoreGive(mtx); }
+      } else {
+        runSince = 0;
+        if (WiFi.isConnected() && millis() - lastTry >= retryMs) {
+          xSemaphoreTake(mtx, portMAX_DELAY);
+          state = tries < 2 ? 1 : 3;
+          title[0] = 0;
+          xSemaphoreGive(mtx);
+          Serial.printf("[audio] pripajam (%u): %s\n", tries + 1, url.c_str());
+          audio.connecttohost(url.c_str());
+          lastTry = millis();
+          tries = tries < 250 ? tries + 1 : tries;
+          // 1. pokus hneď, potom 3 s, 6 s, 12 s ... najviac 60 s
+          retryMs = tries <= 1 ? 3000 : min<uint32_t>(3000u << (tries - 1), 60000);
+        } else if (state == 2) {
+          xSemaphoreTake(mtx, portMAX_DELAY); state = 1; xSemaphoreGive(mtx);
+        }
+      }
+    } else if (state != 0) {
+      xSemaphoreTake(mtx, portMAX_DELAY); state = 0; xSemaphoreGive(mtx);
+    }
+
+    // 3) sieť -> buffer (dekóduje a do I2S posiela vlastná úloha knižnice)
+    audio.loop();
+    vTaskDelay(1);
+  }
 }
 
 namespace AudioPlayer {
 void begin() {
+  mtx = xSemaphoreCreateMutex();
+  Audio::audio_info_callback = onAudioInfo;
   audio.setPinout(PIN_I2S_BCLK, PIN_I2S_LRC, PIN_I2S_DOUT);
-  audio.setVolume(VOLUME_DEFAULT);
+  audio.setConnectionTimeout(AUDIO_TIMEOUT_MS, AUDIO_TIMEOUT_MS * 2);
+  audio.forceMono(true);                     // MAX98357A je jeden reproduktor (L+R)/2
+  audio.setVolume(wantVol);
+  // jadro 1 (WiFi beží na jadre 0), priorita nad hlavnou slučkou
+  xTaskCreatePinnedToCore(audioCtl, "audioCtl", 8192, nullptr, 2, nullptr, 1);
+  Serial.printf("[audio] I2S BCLK=%d LRC=%d DIN=%d, kniznica %s\n",
+                PIN_I2S_BCLK, PIN_I2S_LRC, PIN_I2S_DOUT, audio.getVersion());
 }
-void loop()                 { audio.loop(); }
-bool play(const char* url)  { title[0] = 0; return audio.connecttohost(url); }
-void stop()                 { audio.stopSong(); title[0] = 0; }
-bool isPlaying()            { return audio.isRunning(); }
-void setVolume(uint8_t v)   { audio.setVolume(v); }
-const char* streamTitle()   { return title; }
+void loop() {}                               // všetko robí úloha audioCtl
+bool play(const char* url) {
+  Serial.printf("[audio] play: %s\n", url);
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  cmdUrl = url;
+  wantPlay = true;
+  cmdGen++;
+  title[0] = 0;
+  state = 1;
+  xSemaphoreGive(mtx);
+  return true;
+}
+void stop() {
+  Serial.println("[audio] stop");
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  wantPlay = false;
+  cmdGen++;
+  title[0] = 0;
+  state = 0;
+  xSemaphoreGive(mtx);
+}
+bool isPlaying() { return wantPlay; }
+void setVolume(uint8_t v) {
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  wantVol = min<int>(v, VOLUME_MAX);
+  xSemaphoreGive(mtx);
+}
+const char* streamTitle() {
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  if (title[0])         strlcpy(titleOut, title, sizeof(titleOut));
+  else if (state == 1)  strlcpy(titleOut, "Pripájam sa...", sizeof(titleOut));
+  else if (state == 3)  strlcpy(titleOut, "Stanica neodpovedá, skúšam znova...", sizeof(titleOut));
+  else                  titleOut[0] = 0;
+  xSemaphoreGive(mtx);
+  return titleOut;
+}
 }
 
 #else

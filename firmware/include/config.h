@@ -4,7 +4,7 @@
 // ============================================================
 
 // Verzia firmvéru (ukáže sa na webe v záložke Systém)
-#define FW_VERSION    "8.0"
+#define FW_VERSION    "9.0"
 
 // ---------- Rotačný enkodér KY-040 ----------
 #define PIN_ENC_CLK   10
@@ -37,13 +37,20 @@
 #define TFT_SPI_MODE  SPI_MODE3
 #define TFT_SPI_FREQ  40000000
 
-// ---------- Zosilňovač MAX98357A (I2S) – pripojíme neskôr ----------
+// ---------- Zosilňovač MAX98357A (I2S, od verzie 9 naozaj hrá) ----------
+// Zapojenie: BCLK->4, LRC->5, DIN->6, Vin->5V, GND->G
+// GAIN nechaj nezapojený (9 dB). SD nezapojený = hrá (L+R)/2.
 #define PIN_I2S_BCLK   4
 #define PIN_I2S_LRC    5
 #define PIN_I2S_DOUT   6
 
-// Zapni, keď bude zosilňovač pripojený a pridáme knižnicu ESP32-audioI2S
-#define AUDIO_ENABLED  0
+// 1 = skutočné prehrávanie (funguje aj bez pripojeného modulu – len nič nepočuť)
+// 0 = stará atrapa z verzie 8 (zvuk nehrá, názov skladby zisťuje sama)
+#define AUDIO_ENABLED  1
+// Ako dlho čakať na odpoveď stanice (ms)
+#define AUDIO_TIMEOUT_MS 4000
+// 1 = vypisuj do Serial monitora podrobnosti knižnice (pri hľadaní chýb)
+#define AUDIO_DEBUG    0
 
 // ---------- WiFi ----------
 // Názov WiFi siete, ktorú rádio vytvorí pri prvom nastavení
@@ -70,8 +77,8 @@
 #define MAX_STATIONS   60
 
 // ---------- Názov skladby (ICY metadáta) ----------
-// Kým nie je zapnutý zvuk, rádio si názov skladby zisťuje samo
-// krátkym pripojením na stream každých META_POLL_S sekúnd.
+// So zapnutým zvukom ho posiela priamo stream. Len pri AUDIO_ENABLED 0
+// si ho rádio zisťuje krátkym pripojením každých META_POLL_S sekúnd.
 #define META_POLL_S    20
 
 // ---------- Počasie (Open-Meteo, bez registrácie) ----------

@@ -1,7 +1,7 @@
 # Internetové rádio – ESP32-S3
 
 Firmvér pre ESP32-S3 s displejom ST7789 1.3" 240×240 (MJ130T-240240) a enkodérom KY-040.
-Zosilňovač MAX98357A je pripravený v kóde, zapne sa neskôr.
+Zvuk ide cez I2S zosilňovač MAX98357A (od verzie 9).
 
 ## Zapojenie
 
@@ -12,10 +12,22 @@ Zosilňovač MAX98357A je pripravený v kóde, zapne sa neskôr.
 | Displej ST7789 | SCL / SDA | 18 / 17 |
 | | RES / DC / BLK | 16 / 15 / 7 |
 | | VCC / GND | 3V3 / G |
-| MAX98357A (neskôr) | BCLK / LRC / DIN | 4 / 5 / 6 |
+| MAX98357A | BCLK / LRC / DIN | 4 / 5 / 6 |
 | | Vin / GND | 5V / G |
 
 Všetky piny sú v `include/config.h`.
+
+## Novinky vo verzii 9 – zvuk
+
+- Rádio **naozaj hrá** cez MAX98357A. Knižnica [ESP32-audioI2S](https://github.com/schreibfaul1/ESP32-audioI2S) 4.0.1: MP3, AAC/AAC+, **HLS (.m3u8)**, FLAC, Opus, Vorbis, playlisty .m3u/.pls/.asx, http aj https.
+- **Hlasitosť** 0–21 gombíkom na „Práve hrá“ aj posuvníkom na webe, ukladá sa.
+- **Názov skladby** prichádza priamo zo streamu (ICY metadáta), už sa nezisťuje každých 20 s.
+- Kým sa stanica pripája, namiesto skladby je „Pripájam sa...“. Keď stanica vypadne, rádio sa pripojí znova samo (3 s, 6 s, 12 s … najviac každú minútu).
+- **Uspávanie**: poslednú minútu sa zvuk postupne stíši, potom rádio prestane hrať.
+- Rádio funguje aj **bez pripojeného zosilňovača** (len nič nepočuť). Stará „atrapa“ z verzie 8 sa dá vrátiť cez `AUDIO_ENABLED 0` v `config.h`.
+- Sieť a zvuk obsluhuje vlastná úloha na pozadí, takže zvuk neseká, keď sa kreslí radar alebo šetrič.
+- **Nová platforma:** projekt prešiel na [pioarduino](https://github.com/pioarduino/platform-espressif32) (Arduino core 3.3, ESP-IDF 5.5) – zvuková knižnica to vyžaduje. Prvý Build stiahne nové nástroje (pár minút).
+- Hlasnejší zvuk: pin **GAIN** na MAX98357A – nezapojený 9 dB, na GND 12 dB, cez odpor 100 kΩ na GND 15 dB.
 
 ## Novinky vo verzii 8 – nočný režim a šetrič obrazovky
 Nastavuje sa na webe: **Moje stanice → Displej / Nočný režim / Šetrič obrazovky**.
@@ -184,7 +196,7 @@ Zoznam sa ukladá do pamäte rádia (súbor v LittleFS) a ostane aj po vypnutí.
 
 ## Názov skladby, dátum a čas
 
-- **Názov skladby** sa zobrazuje na obrazovke „Práve hrá“ (a na webovej stránke). Kým nie je zapojený zosilňovač, rádio si ho zisťuje samo každých 20 sekúnd. Niektoré stanice názov skladby neposielajú – vtedy je to miesto prázdne.
+- **Názov skladby** sa zobrazuje na obrazovke „Práve hrá“ (a na webovej stránke). Posiela ho priamo stream. Niektoré stanice názov skladby neposielajú – vtedy je to miesto prázdne.
 - **Čas** je v hlavičke displeja, **dátum** vpravo hore na obrazovke „Práve hrá“. Berie sa z internetu (NTP) v pásme Bratislava, letný čas sa prepína sám. Kým sa čas nenačíta (pár sekúnd po pripojení WiFi), ukazuje `--:--`.
 
 Od verzie 6 displej zobrazuje slovenskú (aj českú) diakritiku. Znaky z iných jazykov (napr. maďarské ő) sa ukážu bez diakritiky.
@@ -238,12 +250,15 @@ src/weather_icons.*   kreslenie animovaných ikon počasia
 src/weather_screen.*  rozloženie obrazovky Počasie
 src/aircraft.*        lietadlá z adsb.lol (úloha na pozadí), okruh, skrývanie na zemi
 src/aircraft_screen.* radar, zoznam a detail na obrazovke Lietadlá
-src/audio_player.*    prehrávač – zatiaľ atrapa (zisťuje názov skladby), neskôr I2S
+src/audio_player.*    prehrávač – ESP32-audioI2S cez I2S (MAX98357A), vlastná úloha na pozadí
 ```
 
-## Ďalší krok: zvuk
+## Keď zvuk nehrá
 
-Keď pripojíš MAX98357A, v `audio_player.cpp` sa zapne knižnica ESP32-audioI2S (`AUDIO_ENABLED 1` v `config.h`). Zvyšok programu sa nemení. Tento krok spravíme spolu, lebo novšie verzie knižnice potrebujú dosku s PSRAM a vyladiť verziu.
+- Na displeji stále „Pripájam sa...“ alebo „Stanica neodpovedá“: stanica je mimo prevádzky alebo zmenila adresu – skús inú, prípadne ju nájdi znova cez vyhľadávanie na webe.
+- Displej ukazuje názov skladby, ale je ticho: skontroluj BCLK→4, LRC→5, DIN→6, Vin→5V, GND a reproduktor na svorkách + / −. Hlasitosť nesmie byť 0.
+- Podrobnosti v Serial Monitore: riadky `[audio] ...`. Ešte viac vypíše `AUDIO_DEBUG 1` v `config.h`.
+- Praská alebo seká: slabá WiFi (pozri silu signálu v hlavičke displeja) alebo slabý zdroj – zosilňovač berie pri hlasnom zvuku aj 0,5 A z 5 V.
 
 ## Meniny a sviatky (od verzie 6)
 

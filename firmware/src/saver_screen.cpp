@@ -499,7 +499,7 @@ void start(Adafruit_GFX& tft, GFXcanvas16& b, Kind k, const Info& in, uint32_t m
   switch (k) {
     case SNOW:   snowStart(tft, b, in); break;
     case STARS:  starStart(tft, b, in, ms); break;
-    case ANALOG: analogDraw(tft, b, in); break;
+    case ANALOG_CLOCK: analogDraw(tft, b, in); break;
     default: break;
   }
 }
@@ -519,7 +519,7 @@ void frame(Adafruit_GFX& tft, GFXcanvas16& b, const Info& in, uint32_t ms) {
       if (textChanged) starTextRefresh(tft, b, in, true);
       starFrame(tft, b, ms);
       break;
-    case ANALOG:
+    case ANALOG_CLOCK:
       if (in.ss != shownSec || textChanged) analogDraw(tft, b, in);
       break;
     default: break;
