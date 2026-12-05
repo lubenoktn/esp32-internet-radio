@@ -89,12 +89,17 @@ namespace UI {
   // Nočné hodiny: veľké číslice, dátum, teplota (obnovuje updateClock)
   void showNight();
 
+  // Režim pre seniorov (v11.14)
+  void setBig(bool on);                 // „Práve hrá“ veľkým písmom (prekreslí volajúci)
+  void setNightLight(uint16_t color);   // nočné svetlo namiesto nočných hodín, 0 = vypnuté
+
   // Upozornenie pred preletom ISS (od verzie 10): odpočet, smer, výška, obloha
   void showIssAlert(const IssCalc::Pass& p);
   void animateIssAlert();      // volať v každom loop() (obloha, blikanie)
 
   // Oznam z webu (v11.7): text veľkým písmom, čas prijatia, blikajúci okraj
   // reminder = pripomienka (v11.11): iný nadpis a „klik = potvrdiť“
-  void showAnnounce(const char* textUtf8, const char* whenUtf8, bool reminder = false);
+  // kind (v11.14): 0 oznam, 1 pripomienka, 2 lieky („klik = vzal som si“), 3 rodinný kalendár
+  void showAnnounce(const char* textUtf8, const char* whenUtf8, uint8_t kind = 0);
   void animateAnnounce();      // volať v každom loop()
 }

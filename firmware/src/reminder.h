@@ -21,6 +21,7 @@ namespace Reminder {
     uint8_t  days = 0;                 // opakovane: bity 1 = pondelok ... 64 = nedeľa
     uint16_t minute = 0;               // čas: minúty od polnoci
     String   text;
+    bool     med = false;              // lieky (v11.14, režim pre seniorov): „Vzal som si“
   };
 
   struct Settings {
@@ -41,12 +42,13 @@ namespace Reminder {
   void     setSettings(const Settings& s);
 
   // Práve aktívna (nepotvrdená) pripomienka – riadi ju hlavná slučka, web ju ukazuje
-  void   setActive(const String& text, time_t at, uint8_t left);
+  void   setActive(const String& text, time_t at, uint8_t left, bool med = false);
   void   clearActive();
   bool   active();
   const String& activeText();
   time_t activeAt();
   uint8_t activeLeft();                // koľko opakovaní ešte ostáva
+  bool   activeMed();                  // aktívna pripomienka je na lieky (v11.14)
   // Web: potvrdiť (vybaví hlavná slučka)
   void   requestAck();
   bool   takeAck();

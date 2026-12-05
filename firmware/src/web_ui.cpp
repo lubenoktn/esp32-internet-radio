@@ -26,6 +26,7 @@
 #include "announce.h"
 #include "reminder.h"
 #include "screen_web.h"
+#include "senior.h"
 
 namespace {
   WebServer server(80);
@@ -430,6 +431,7 @@ namespace {
       }
       o["min"] = it.minute;
       o["text"] = it.text;
+      if (it.med) o["med"] = true;       // lieky (v11.14)
       if (Clock::valid()) {
         time_t n = Reminder::next(it, now);
         if (n) o["next"] = isoLocal(n);
@@ -446,6 +448,7 @@ namespace {
       o["text"] = Reminder::activeText();
       o["at"] = isoLocal(Reminder::activeAt());
       o["left"] = Reminder::activeLeft();
+      o["med"] = Reminder::activeMed();
     }
     String out;
     serializeJson(doc, out);
@@ -458,6 +461,7 @@ namespace {
     Reminder::Item it;
     it.text = server.arg("text");
     it.once = server.arg("once") != "0";
+    it.med = server.arg("med") == "1";
     int hh = -1, mm = -1;
     if (sscanf(server.arg("time").c_str(), "%d:%d", &hh, &mm) != 2 || hh < 0 || hh > 23 || mm < 0 || mm > 59)
       return fail(L("Zadaj čas.", "Zadej čas.", "Enter a time."));
@@ -814,6 +818,7 @@ void begin(const Callbacks& callbacks) {
   Ota::attachWeb(server);                // aktualizácia firmvéru (záložka Systém)
   Backup::attachWeb(server);             // záloha a obnova nastavení (v11.9)
   Stats::attachWeb(server);              // štatistiky počúvania (v11.12)
+  Senior::attachWeb(server);             // režim pre seniorov (v11.14)
   Catalog::attachWeb(server);            // katalóg žánrov a krajín na rádiu (v11.13)
   ScreenWeb::attachWeb(server);          // náhľad displeja + virtuálny enkodér (v11.15)
   server.onNotFound([] { server.send(404, "text/plain", "404"); });
