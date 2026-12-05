@@ -1,5 +1,6 @@
 #include "web_ui.h"
 #include "stats.h"
+#include "catalog.h"
 #include "config.h"
 #include "stations.h"
 #include "clock.h"
@@ -47,7 +48,8 @@ namespace {
     doc["sleepLeft"] = cb.sleepLeft();
     doc["asleep"]  = cb.asleep();
     doc["off"]     = cb.isOff();                // vypnuté rádio (v11.1)
-    doc["startVol"] = cb.startVol();           // hlasitosť po zapnutí, 255 = posledná
+    doc["startVol"] = cb.startVol();
+    if (const char* t = cb.trialName ? cb.trialName() : nullptr) doc["trial"] = t;   // v11.13           // hlasitosť po zapnutí, 255 = posledná
     doc["lang"]    = I18n::code();             // jazyk rozhrania (v11)
     doc["cal"]     = Namedays::calLabel(Namedays::calendar());
     {                                       // displej: jas, nočný režim, šetrič (v8)
@@ -811,6 +813,7 @@ void begin(const Callbacks& callbacks) {
   Ota::attachWeb(server);                // aktualizácia firmvéru (záložka Systém)
   Backup::attachWeb(server);             // záloha a obnova nastavení (v11.9)
   Stats::attachWeb(server);              // štatistiky počúvania (v11.12)
+  Catalog::attachWeb(server);            // katalóg žánrov a krajín na rádiu (v11.13)
   server.onNotFound([] { server.send(404, "text/plain", "404"); });
   server.begin();
   Serial.printf("[web] http://%s\n", WiFi.localIP().toString().c_str());

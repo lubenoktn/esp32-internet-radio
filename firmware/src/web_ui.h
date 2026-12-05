@@ -51,6 +51,7 @@ namespace WebUI {
     bool (*isOff)();                      // rádio je vypnuté
     void (*setStartVol)(uint8_t v);       // hlasitosť po zapnutí, 255 = posledná (v11.3)
     uint8_t (*startVol)();
+    const char* (*trialName)();           // skúšaná stanica z katalógu, nullptr = nie (v11.13)
   };
   void begin(const Callbacks& cb);
   void loop();

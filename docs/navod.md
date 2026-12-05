@@ -15,9 +15,11 @@ Ten istý návod je aj priamo v rádiu: web `http://radio.local` → záložka *
 | Lietadlá | výber lietadla | späť | vesmír | stop / hrať |
 | Vesmír | ďalší prelet ISS | späť | meniny | stop / hrať |
 | Meniny | listovanie po dňoch | späť | späť | stop / hrať |
+| Katalóg (zoznamy) | výber | otvoriť / vyskúšať | – | o krok späť |
+| Skúška z katalógu | hlasitosť | späť do zoznamu | počasie | uložiť do staníc |
 
 „Späť“ = na obrazovku Práve hrá. Zo zoznamu staníc a z menu sa rádio vráti samo po 30 s.
-V menu je Stop/Hrať, Vypnúť, Uspať o 15–90 min (a Zrušiť, keď uspávanie beží).
+V menu je Stop/Hrať, Katalóg staníc, Vypnúť, Uspať o 15–90 min (a Zrušiť, keď uspávanie beží).
 
 > ⚠️ Podržanie **5 sekúnd** kdekoľvek vymaže nastavenie WiFi a rádio sa reštartuje do režimu nastavenia WiFi.
 
@@ -33,6 +35,14 @@ V menu je Stop/Hrať, Vypnúť, Uspať o 15–90 min (a Zrušiť, keď uspávani
 ## 💤 Uspávanie
 
 Podrž gombík → menu → *Uspať o 15–90 min*, alebo na webe 💤 Uspávanie. Poslednú minútu sa rádio postupne stišuje, potom prestane hrať a displej zhasne (v noci ostanú stlmené hodiny). Prvý dotyk gombíka len rozsvieti displej; hrať znova spustíš v menu *Hrať*, výberom stanice alebo na webe.
+
+## 🌍 Katalóg na rádiu (od verzie 11.13)
+
+Podrž gombík → menu → *Katalóg staníc* → *Žánre* alebo *Krajiny* → vyber napr. Jazz alebo Brazília.
+Rádio stiahne najobľúbenejšie stanice z [radio-browser.info](https://www.radio-browser.info) (rovnaký katalóg ako na webe).
+**Klik** na stanicu = vyskúšať (hrá, ale neuloží sa). Počas skúšky **podrž** = uložiť do Mojich staníc, **klik** = späť do zoznamu.
+V zoznamoch **podržanie** = o krok späť. Ktoré žánre a krajiny sú v menu, nastavíš na webe v záložke Katalóg
+(predvolene aj exotika: Brazília, Kuba, Jamajka, Kapverdy, Senegal, Mali, Island, Mongolsko, Japonsko, India, Havaj, Tahiti…).
 
 ## ⏰ Pripomienky (od verzie 11.11)
 

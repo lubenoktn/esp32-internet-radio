@@ -28,6 +28,11 @@
 //                   klik = späť. Po prvom nastavení WiFi sa ukáže sám. Počas
 //                   nastavenia WiFi je na displeji QR kód na pripojenie k Radio-Setup.
 //   Štatistiky počúvania (od verzie 11.12): web -> Štatistiky
+//   Katalóg (od verzie 11.13): menu -> Katalóg -> Žánre / Krajiny -> položka ->
+//                   najobľúbenejšie stanice z radio-browser.info; otáčanie = výber,
+//                   klik = vyskúšať (hrá, kým ju neuložíš), dlhé stlačenie = späť.
+//                   Počas skúšky: dlhé stlačenie = uložiť do mojich staníc,
+//                   klik = späť do zoznamu. Žánre a krajiny sa upravujú na webe.
 //   Bootovacia obrazovka (od verzie 11.6): ekvalizér, priebeh štartu, autor
 //   Plánované prepnutie stanice (od verzie 11.5): web -> Moje stanice ->
 //                   Plánované prepnutie; jednorazové alebo v dni v týždni
@@ -57,14 +62,16 @@
 #include "tls_mem.h"
 #include "saver_screen.h"
 #include <time.h>
+#include <vector>
 #include "namedays.h"
 #include "i18n.h"
 #include "schedule.h"
 #include "announce.h"
 #include "reminder.h"
 #include "stats.h"
+#include "catalog.h"
 
-enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert, Announce, Qr };
+enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert, Announce, Qr, Catalog };
 
 // Čo ukázať po nečinnosti na "Práve hrá" (bity, môže ich byť viac – striedajú sa)
 enum IdleBits : uint8_t { IDLE_WEATHER = 1, IDLE_AIRCRAFT = 2, IDLE_SPACE = 4, IDLE_CALENDAR = 8,
@@ -135,13 +142,30 @@ static bool     annIsRem = false;        // na displeji je pripomienka (v11.11)
 static uint8_t  qrMode = 0;
 static const uint32_t QR_MAX_MS = 3UL * 60 * 1000;   // sám sa zavrie po 3 min
 
+// Katalóg (v11.13): skúšobné prehrávanie stanice, ktorá nie je v zozname
+static bool     trial = false;           // hrá (alebo je pripravená) stanica z katalógu
+static String   trialName, trialUrl;
+static bool     catPlay = false;         // "Práve hrá" otvorené z katalógu: klik = späť do zoznamu
+static uint32_t catHintUntil = 0;        // okno s nápovedou na "Práve hrá"
+static int      catLevel = 0;            // 0 Žánre/Krajiny, 1 položky, 2 sťahuje, 3 stanice, 4 chyba
+static bool     catCountry = false;
+static int      catSel[4] = { 0, 0, 0, 0 };
+static int      catItem = 0;             // vybraný žáner / krajina
+static int      catN = 0;                // počet položiek na obrazovke (vrátane Späť)
+static uint32_t catLoadMs = 0;
+static String   catTitle;
+static std::vector<String>      catStr;
+static std::vector<const char*> catPtr;
+
 // Pripomienky (v11.11): nepotvrdená sa po čase zopakuje
 static uint32_t remNextMs = 0;           // millis() ďalšieho zopakovania, 0 = nie
 
 static void setScreen(Screen s) {
+  if (s != Screen::Playing) { catPlay = false; catHintUntil = 0; }
   screen = s;
   screenSince = millis();
-  Encoder::setDoubleClick(s != Screen::List && s != Screen::Menu && s != Screen::Qr);   // bez oneskorenia
+  Encoder::setDoubleClick(s != Screen::List && s != Screen::Menu && s != Screen::Qr &&
+                          s != Screen::Catalog);   // bez oneskorenia
   // Lietadlá sa sťahujú len keď sú na displeji (pri striedaní obrazoviek
   // aj počas ostatných, aby boli pripravené)
   bool rotating = (idleMask & IDLE_AIRCRAFT) && (idleMask & ~IDLE_AIRCRAFT) &&
@@ -225,11 +249,14 @@ static void saveSettings() {
   Serial.println("[prefs] ulozene");
 }
 
+// Čo práve hrá: uložená stanica alebo skúška z katalógu (v11.13)
+static const String& curName() { return trial ? trialName : Stations::get(current).name; }
+static const String& curUrl()  { return trial ? trialUrl  : Stations::get(current).url; }
+
 static void showPlayingScreen() {
   setScreen(Screen::Playing);
-  const Station& s = Stations::get(current);
   lastTitle = AudioPlayer::streamTitle();
-  UI::showPlaying(s.name.c_str(), current, Stations::count(), lastTitle.c_str(),
+  UI::showPlaying(curName().c_str(), trial ? -1 : current, Stations::count(), lastTitle.c_str(),
                   volume, playing);
   showSleepCountdown();
 }
@@ -376,6 +403,7 @@ static void playStation(int index) {
   offStart = 0;
   UI::setPowerOff(false);
   current = index;
+  trial = false;
   playing = AudioPlayer::play(Stations::get(index).url.c_str());
   scheduleSave();
   showPlayingScreen();
@@ -393,14 +421,14 @@ static void togglePlay() {
     AudioPlayer::stop();
     playing = false;
   } else {
-    playing = AudioPlayer::play(Stations::get(current).url.c_str());
+    playing = AudioPlayer::play(curUrl().c_str());
   }
   UI::updateState(playing);
   scheduleSave();
 }
 
 // ---------- Menu (dlhé stlačenie na "Práve hrá") ----------
-// Kód položky: -1 stop/hrať, -2 späť, -3 vypnúť, -4 QR kód webu, 0 zrušiť uspávanie,
+// Kód položky: -1 stop/hrať, -2 späť, -3 vypnúť, -4 QR kód webu, -5 katalóg, 0 zrušiť uspávanie,
 // >0 uspať o N minút
 static const char* menuTxt[12];
 static int         menuCode[12];
@@ -414,6 +442,7 @@ static void showMenuScreen() {
     snprintf(optTxt[i], sizeof(optTxt[i]), L("Uspať o %d min", "Uspat za %d min", "Sleep in %d min"), opts[i]);
   menuN = 0;
   menuTxt[menuN] = playing ? "Stop" : L("Hrať", "Hrát", "Play");   menuCode[menuN++] = -1;
+  menuTxt[menuN] = L("Katalóg staníc", "Katalog stanic", "Station catalogue"); menuCode[menuN++] = -5;
   if (!radioOff) { menuTxt[menuN] = L("Vypnúť", "Vypnout", "Turn off"); menuCode[menuN++] = -3; }
   menuTxt[menuN] = L("QR kód webu", "QR kód webu", "Web QR code"); menuCode[menuN++] = -4;
   int left = sleepLeftS();
@@ -452,13 +481,156 @@ static void portalCallback(const char*, const char*) {
 }
 
 static void powerOff();
+static void showCatalog(int level);
 static void menuClick() {
   int code = menuCode[menuSel];
+  if (code == -5) { catSel[0] = 0; showCatalog(0); return; }
   if (code == -3) { powerOff(); return; }
   if (code == -4) { qrMode = 0; showQrScreen(); return; }
   if (code == -1) togglePlay();
   else if (code >= 0) setSleep(code);
   showPlayingScreen();
+}
+
+// ---------- Katalóg staníc (v11.13) ----------
+// Úroveň 0: Žánre / Krajiny, 1: zoznam žánrov alebo krajín, 2: sťahuje sa,
+// 3: najobľúbenejšie stanice, 4: chyba (nič sa nenašlo / nedostupné).
+static const uint32_t CAT_LOAD_MAX_MS = 30000;
+static const uint32_t CAT_IDLE_MS = 60000;      // bez dotyku sa vráti na "Práve hrá"
+
+static void catAdd(const String& s) { catStr.push_back(s); }
+
+static void showCatalog(int level) {
+  catLevel = level;
+  setScreen(Screen::Catalog);
+  if (level == 2) {                              // sťahuje sa
+    UI::showMessage(L("Načítavam stanice...", "Načítám stanice...", "Loading stations..."),
+                    Catalog::label(catCountry, catItem).c_str());
+    return;
+  }
+  if (level == 4) {
+    bool fail = Catalog::state() == Catalog::FAILED || Catalog::state() == Catalog::LOADING;
+    UI::showMessage(fail ? L("Katalóg je nedostupný", "Katalog je nedostupný", "Catalogue unavailable")
+                         : L("Nič sa nenašlo", "Nic se nenašlo", "Nothing found"),
+                    L("klik = späť", "klik = zpět", "click = back"));
+    return;
+  }
+  catStr.clear();
+  if (level == 0) {
+    catTitle = L("KATALÓG", "KATALOG", "CATALOGUE");
+    catAdd(L("Žánre", "Žánry", "Genres"));
+    catAdd(L("Krajiny", "Země", "Countries"));
+  } else if (level == 1) {
+    catTitle = catCountry ? L("KRAJINY", "ZEMĚ", "COUNTRIES") : L("ŽÁNRE", "ŽÁNRY", "GENRES");
+    for (int i = 0; i < Catalog::count(catCountry); i++) catAdd(Catalog::label(catCountry, i));
+  } else {
+    catTitle = Catalog::label(catCountry, catItem);
+    for (int i = 0; i < Catalog::results(); i++) {
+      const Catalog::Result& r = Catalog::result(i);
+      catAdd((trial && r.url == trialUrl ? "> " : "") + r.name);   // práve skúšaná
+    }
+  }
+  catAdd(L("Späť", "Zpět", "Back"));
+  catPtr.clear();
+  for (auto& x : catStr) catPtr.push_back(x.c_str());
+  catN = catPtr.size();
+  catSel[level] = constrain(catSel[level], 0, catN - 1);
+  UI::showMenu(catTitle.c_str(), catPtr.data(), catN, catSel[level]);
+}
+
+static void catBack() {
+  if (catLevel <= 0) { showPlayingScreen(); return; }
+  if (catLevel >= 2) { showCatalog(1); return; }
+  showCatalog(0);
+}
+
+// Okno s nápovedou / výsledkom cez "Práve hrá" (zavrie sa samo)
+static void catHint(const char* title, const char* text) {
+  UI::showNotice(title, text);
+  catHintUntil = millis() + 4000;
+  if (!catHintUntil) catHintUntil = 1;
+}
+
+static void playTrial(int i) {
+  const Catalog::Result& r = Catalog::result(i);
+  if (!r.url.length()) return;
+  wakeUp();
+  sleepStopped = false;
+  radioOff = false;
+  offStart = 0;
+  UI::setPowerOff(false);
+  trial = true;
+  trialName = r.name;
+  trialUrl = r.url;
+  playing = AudioPlayer::play(trialUrl.c_str());
+  Serial.printf("[katalog] skuska: %s (%s) %s\n", r.name.c_str(), r.info.c_str(), r.url.c_str());
+  showPlayingScreen();
+  catPlay = true;
+  catHint(r.info.length() ? r.info.c_str() : L("Skúška stanice", "Zkouška stanice", "Trying station"),
+          L("podrž = uložiť", "podrž = uložit", "hold = save"));
+}
+
+// Dlhé stlačenie počas skúšky: uložiť do mojich staníc
+static void saveTrial() {
+  if (!trial) {
+    catHint(curName().c_str(), L("už je v mojich staniciach", "už je v mých stanicích", "already in my stations"));
+    return;
+  }
+  int idx = -1;
+  for (int i = 0; i < Stations::count(); i++)
+    if (Stations::get(i).url == trialUrl) { idx = i; break; }
+  bool had = idx >= 0;
+  if (!had) idx = Stations::add(trialName, trialUrl);
+  if (idx < 0) {
+    catHint(trialName.c_str(), L("zoznam staníc je plný", "seznam stanic je plný", "station list is full"));
+    return;
+  }
+  current = idx;
+  trial = false;
+  scheduleSave();
+  Serial.printf("[katalog] ulozene ako %d: %s\n", idx + 1, Stations::get(idx).name.c_str());
+  showPlayingScreen();
+  catPlay = true;
+  catHint(Stations::get(idx).name.c_str(),
+          had ? L("už je v mojich staniciach", "už je v mých stanicích", "already in my stations")
+              : L("uložené do staníc", "uloženo do stanic", "saved to stations"));
+}
+
+static void catalogClick() {
+  int sel = catSel[catLevel];
+  if (catLevel == 4) { showCatalog(1); return; }
+  if (catLevel == 2) return;
+  if (sel >= catN - 1) { catBack(); return; }        // Späť
+  if (catLevel == 0) {
+    bool c = sel == 1;
+    if (c != catCountry) catSel[1] = 0;
+    catCountry = c;
+    showCatalog(1);
+  } else if (catLevel == 1) {
+    if (sel != catItem) catSel[3] = 0;
+    catItem = sel;
+    Catalog::request(catCountry, catItem);
+    catLoadMs = millis();
+    showCatalog(2);
+  } else if (catLevel == 3) {
+    playTrial(sel);
+  }
+}
+
+// z loop(): koniec sťahovania, nápoveda, návrat po nečinnosti
+static void catalogLoop() {
+  uint32_t now = millis();
+  if (screen == Screen::Catalog && catLevel == 2) {
+    Catalog::State st = Catalog::state();
+    if (st == Catalog::DONE) showCatalog(3);
+    else if (st != Catalog::LOADING || now - catLoadMs > CAT_LOAD_MAX_MS) showCatalog(4);
+  }
+  if (screen == Screen::Catalog && catLevel != 2 && now - lastActivity > CAT_IDLE_MS)
+    showPlayingScreen();
+  if (catHintUntil && (int32_t)(now - catHintUntil) >= 0) {
+    catHintUntil = 0;
+    if (screen == Screen::Playing && !offStart) { bool cp = catPlay; showPlayingScreen(); catPlay = cp; }
+  }
 }
 
 // ---------- Aktualizácia firmvéru (ota.cpp) ----------
@@ -478,7 +650,7 @@ static void otaBefore() {                 // začína sa nahrávať
 }
 
 static void otaAfter() {                  // nahrávanie zlyhalo – pokračuj ako predtým
-  if (otaWasPlaying) playing = AudioPlayer::play(Stations::get(current).url.c_str());
+  if (otaWasPlaying) playing = AudioPlayer::play(curUrl().c_str());
   lastActivity = millis();
   showPlayingScreen();
 }
@@ -648,7 +820,7 @@ static void runSchedule(const Schedule::Item& it) {
   bool quiet = on && ((isNight && dimmed) || screen == Screen::Night);
   Serial.printf("[plan] %s -> %s\n", on ? "prepinam" : "zapinam", it.name.c_str());
   if (screen == Screen::IssAlert) alertWasAsleep = false;
-  if (on && idx == current) return;        // už hrá
+  if (on && idx == current && !trial) return;   // už hrá
   if (!on) {                               // zapnúť: ako keby niekto otočil gombíkom
     wakeUp();
     dimmed = false;
@@ -656,6 +828,7 @@ static void runSchedule(const Schedule::Item& it) {
   }
   if (quiet) {                             // v noci stlmené: prepni potichu, displej nechaj
     current = idx;
+    trial = false;
     playing = AudioPlayer::play(Stations::get(idx).url.c_str());
     scheduleSave();
     if (screen == Screen::Playing) showPlayingScreen();
@@ -688,6 +861,8 @@ static void redrawScreen() {
     showSpaceScreen();
   } else if (screen == Screen::Calendar) {
     showCalendarScreen();
+  } else if (screen == Screen::Catalog) {
+    showCatalog(catLevel == 2 ? 2 : catLevel);
   } else if (screen == Screen::List) {
     cursor = constrain(cursor, 0, Stations::count() - 1);
     UI::showList(cursor, playing ? current : -1);
@@ -711,6 +886,7 @@ static void webPower(bool on) {
   else if (!radioOff) powerOff();
 }
 static bool webOff() { return radioOff; }
+static const char* webTrial() { return trial ? trialName.c_str() : nullptr; }
 
 static void webVolume(uint8_t v) {
   volume = v;
@@ -854,6 +1030,7 @@ static void webLangChanged() {
     case Screen::IssAlert: UI::showIssAlert(alertPass); break;
     case Screen::Announce: showAnnounceScreen(); break;
     case Screen::Qr:       showQrScreen(); break;
+    case Screen::Catalog:  showCatalog(catLevel == 2 ? 1 : catLevel); break;
     default: break;                        // šetrič a nočné hodiny sa prekreslia samé
   }
 }
@@ -1010,6 +1187,8 @@ static void handleInput() {
 
     case Screen::Playing:
       if (delta) changeVolume(delta);
+      if (catPlay && ev == ButtonEvent::Click)     { showCatalog(3); break; }   // späť do katalógu
+      if (catPlay && ev == ButtonEvent::LongPress) { saveTrial(); break; }
       if (ev == ButtonEvent::Click)       showListScreen();
       if (ev == ButtonEvent::DoubleClick) showWeatherScreen();
       if (ev == ButtonEvent::LongPress)   showMenuScreen();
@@ -1047,6 +1226,15 @@ static void handleInput() {
       if (ev == ButtonEvent::LongPress) togglePlay();
       if (ev == ButtonEvent::Click || ev == ButtonEvent::LongPress)
         showPlayingScreen();
+      break;
+
+    case Screen::Catalog:
+      if (delta && catLevel != 2 && catLevel != 4) {
+        int sel = constrain(catSel[catLevel] + delta, 0, catN - 1);
+        if (sel != catSel[catLevel]) { catSel[catLevel] = sel; UI::menuSelect(sel); }
+      }
+      if (ev == ButtonEvent::Click)     catalogClick();
+      if (ev == ButtonEvent::LongPress) catBack();
       break;
 
     case Screen::Qr:
@@ -1098,6 +1286,7 @@ void setup() {
 
   Stations::begin();
   Stats::begin();                          // štatistiky počúvania (v11.12)
+  Catalog::begin();                        // katalóg žánrov a krajín (v11.13)
   prefs.begin("radio", false);
   current = constrain(prefs.getInt("station", 0), 0, Stations::count() - 1);
   volume  = prefs.getUChar("volume", VOLUME_DEFAULT);
@@ -1148,7 +1337,7 @@ void setup() {
                           webSleep, webSleepLeft, webAsleep,
                           webDisplay, webSetDisplay, webDisplayShow, webNight,
                           webLangChanged, webPower, webOff,
-                          webStartVol, webStartVolGet };
+                          webStartVol, webStartVolGet, webTrial };
   WebUI::begin(cb);
   Ota::begin({ otaBefore, otaAfter });     // nahrávanie z VS Code cez WiFi
   UI::setAddress(WifiSetup::ip().c_str());
@@ -1219,8 +1408,9 @@ void loop() {
 
     // Štatistiky počúvania (v11.12): sekunda sa počíta, len keď stanica naozaj hrá
     Stats::tick(playing && !radioOff && AudioPlayer::streaming(),
-                Stations::get(current).name, Stations::get(current).url);
+                curName(), curUrl());
     if (screen == Screen::Qr && now - screenSince > QR_MAX_MS) showPlayingScreen();
+    catalogLoop();                           // katalóg staníc (v11.13)
 
     // Po 30 s nečinnosti v zozname sa vráť na "Práve hrá"
     if ((screen == Screen::List || screen == Screen::Menu) && now - lastActivity > 30000)
