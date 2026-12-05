@@ -1,0 +1,108 @@
+# Zostaví firmvér a priloží ho k GitHub Release.
+#
+# Spustí sa, keď:
+#  - na GitHube zverejníš nový Release (Releases → Draft a new release → tag napr. v11.16 → Publish), alebo
+#  - pushneš tag začínajúci na "v" (git tag v11.16 && git push origin v11.16).
+#
+# Verzia v tagu musí sedieť s FW_VERSION vo firmware/include/config.h (tag v11.16 = "11.16").
+# Ak existuje docs/releases/<tag>.md, použije sa ako popis release.
+name: Release firmvéru
+
+on:
+  push:
+    tags: ['v*']
+  release:
+    types: [published]
+  # Pri pull requeste len skúšobný build (bez vydania).
+  pull_request:
+    paths: ['firmware/**', '.github/workflows/release.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag existujúceho release (napr. v11.15.1)'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || env.TAG }}
+
+      - name: Kontrola verzie (tag vs. config.h)
+        if: github.event_name != 'pull_request'
+        run: |
+          FW=$(sed -n 's/^#define FW_VERSION *"\(.*\)".*/\1/p' firmware/include/config.h)
+          echo "FW_VERSION=$FW, tag=$TAG"
+          if [ "v$FW" != "$TAG" ]; then
+            echo "::error::Tag $TAG nesedí s FW_VERSION \"$FW\" vo firmware/include/config.h"
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+
+      - name: Inštalácia PlatformIO
+        run: pip install --upgrade platformio esptool
+
+      - name: Build
+        run: pio run -d firmware -e esp32s3
+
+      - name: Príprava súborov
+        run: |
+          B=firmware/.pio/build/esp32s3
+          mkdir -p out
+          cp "$B/firmware.bin" out/firmware.bin
+          # Úplný obraz pre prázdnu dosku (bootloader + partície + boot_app0 + program), nahráva sa od adresy 0x0.
+          BOOTAPP=$(find ~/.platformio/packages -path '*partitions/boot_app0.bin' | head -n1)
+          if [ -f "$B/bootloader.bin" ] && [ -f "$B/partitions.bin" ] && [ -n "$BOOTAPP" ]; then
+            python -m esptool --chip esp32s3 merge_bin -o out/firmware-full.bin \
+              --flash_mode keep --flash_freq keep --flash_size 16MB \
+              0x0 "$B/bootloader.bin" 0x8000 "$B/partitions.bin" 0xe000 "$BOOTAPP" 0x10000 "$B/firmware.bin" \
+            || echo "::warning::Úplný obraz sa nepodarilo vytvoriť"
+          else
+            echo "::warning::Chýba bootloader/partitions/boot_app0 – úplný obraz sa nevytvorí"
+          fi
+          ( cd out && sha256sum *.bin > SHA256SUMS.txt )
+          ls -l out
+          NOTES="docs/releases/$TAG.md"
+          if [ -f "$NOTES" ]; then echo "NOTES=$NOTES" >> "$GITHUB_ENV"; fi
+
+      - name: Skúšobný build – súbory na stiahnutie (Actions → Artifacts)
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ github.sha }}
+          path: out/
+
+      - name: Nahranie do Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.TAG }}
+          body_path: ${{ env.NOTES }}
+          make_latest: true
+          files: |
+            out/firmware.bin
+            out/firmware-full.bin
+            out/SHA256SUMS.txt
+          fail_on_unmatched_files: false
