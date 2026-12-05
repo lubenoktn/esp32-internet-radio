@@ -25,6 +25,7 @@ Celé sa ovláda jedným enkodérom a cez webovú stránku `http://radio.local` 
 - **Nočný režim** – od 22:00 do 6:30 sa displej po chvíli stlmí na veľké jantárové hodiny.
 - **Šetrič obrazovky** – padajúci sneh (keď naozaj sneží, sám od seba), hviezdna obloha, analógové hodiny.
 - **Uspávanie** – 15 až 90 minút, na konci sa rádio pomaly stíši.
+- **Plánované prepnutie stanice** – jednorazovo (napr. dnes o 18:00 na Devín) alebo opakovane vo vybrané dni; voliteľne rádio aj zapne.
 - **Aktualizácia cez WiFi** – nový firmvér nahráš z webovej stránky rádia alebo priamo z VS Code. Ak by nová verzia padala, rádio sa samo vráti k predchádzajúcej.
 - **Slovenská a česká diakritika** na displeji (vlastné písmo).
 
@@ -67,7 +68,7 @@ Podrobný návod, ovládanie a riešenie problémov sú v [firmware/README.md](f
 
 ### Návod na použitie
 
-Krátky návod pre používateľa (ovládanie gombíkom, vypnutie, uspávanie, nočný režim, ISS, stanice, WiFi) je v [docs/navod.md](docs/navod.md)
+Krátky návod pre používateľa (ovládanie gombíkom, vypnutie, uspávanie, plánované prepnutie, nočný režim, ISS, stanice, WiFi) je v [docs/navod.md](docs/navod.md)
 a od verzie 11.4 aj priamo na webe rádia v záložke **Návod** (SK / CZ / EN).
 
 | Obrazovka | Otočenie | Klik | Dvojklik | Podržanie |

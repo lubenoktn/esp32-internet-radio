@@ -594,6 +594,15 @@ void showPowerOff(int pct) {
   if (fw > 0) tft.fillRect(bx + 14, by + 34, fw, 10, C_ACCENT);
 }
 
+void showNotice(const char* title, const char* textUtf8) {
+  if (view != View::Playing) return;
+  const int bw = W - 24, bh = 74, bx = 12, by = (H - bh) / 2;
+  tft.fillRoundRect(bx, by, bw, bh, 8, C_HEADER);
+  tft.drawRoundRect(bx, by, bw, bh, 8, C_ACCENT);
+  Gfx::printCentered(tft, W / 2, by + 12, 1, C_DIM, LcdFont::tr(title));
+  Gfx::printCentered(tft, W / 2, by + 34, 2, C_TEXT, fit(textUtf8, (bw - 12) / 12).c_str());
+}
+
 // ---------------- Menu (dlhé stlačenie na "Práve hrá") ----------------
 static const char* const* menuItems = nullptr;
 static int menuN = 0, menuSel = 0;
