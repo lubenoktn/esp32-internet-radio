@@ -155,7 +155,8 @@ namespace {
     uint8_t phases = 1 + (*nm ? 1 : 0) + (h.kind ? 1 : 0);
     if (!force && millis() - infoSince > 5000) { infoPhase++; infoSince = millis(); }
     uint8_t p = infoPhase % phases;
-    if (p == 0) txt = String(L("Stanica ", "Stanice ", "Station ")) + String(playIdx + 1) + " / " + String(playTotal);
+    if (p == 0 && playIdx < 0) { txt = L("Z katalógu", "Z katalogu", "From catalogue"); col = C_ACCENT; }   // v11.13
+    else if (p == 0) txt = String(L("Stanica ", "Stanice ", "Station ")) + String(playIdx + 1) + " / " + String(playTotal);
     else if (p == 1 && *nm) { txt = String(L("Meniny: ", "Svátek: ", "Name day: ")) + nm; col = C_ACCENT; }
     else { txt = h.shortName; col = h.kind == Namedays::DAY_OFF ? 0xF9A6 : C_ACCENT; }
     txt = fit(txt.c_str(), 17);               // vpravo je dátum (max. 19 znakov)

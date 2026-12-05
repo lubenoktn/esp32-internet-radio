@@ -3,6 +3,7 @@
 #include "i18n.h"
 #include "display_ui.h"
 #include "stats.h"
+#include "catalog.h"
 #include <WebServer.h>
 #include <LittleFS.h>
 #include <ArduinoJson.h>
@@ -165,6 +166,8 @@ void onBackup() {
 
   // Štatistiky počúvania (v11.12) – staršie verzie túto časť ignorujú
   Stats::toJson(doc["stats"].to<JsonObject>());
+  // Katalóg na rádiu – žánre a krajiny v menu (v11.13)
+  Catalog::toJson(doc["catalog"].to<JsonObject>());
 
   String out;
   serializeJsonPretty(doc, out);
@@ -325,6 +328,11 @@ void applyPending() {
   if (doc["stats"].is<JsonObject>()) {
     File tf = LittleFS.open("/stats.json", "w");
     if (tf) { serializeJson(doc["stats"], tf); tf.close(); }
+  }
+  // 1c) žánre a krajiny katalógu (v11.13)
+  if (doc["catalog"].is<JsonObject>()) {
+    File cf = LittleFS.open("/catalog.json", "w");
+    if (cf) { serializeJson(doc["catalog"], cf); cf.close(); }
   }
 
   // 2) nastavenia – každý zálohovaný menný priestor sa najprv vymaže,
