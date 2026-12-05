@@ -13,6 +13,9 @@ on:
     tags: ['v*']
   release:
     types: [published]
+  # Pri pull requeste len skúšobný build (bez vydania).
+  pull_request:
+    paths: ['firmware/**', '.github/workflows/release.yml']
   workflow_dispatch:
     inputs:
       tag:
@@ -23,7 +26,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.release.tag_name || github.event.inputs.tag || github.ref_name }}
+  group: release-${{ github.event.release.tag_name || github.event.inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -34,9 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ github.event_name == 'pull_request' && github.sha || env.TAG }}
 
       - name: Kontrola verzie (tag vs. config.h)
+        if: github.event_name != 'pull_request'
         run: |
           FW=$(sed -n 's/^#define FW_VERSION *"\(.*\)".*/\1/p' firmware/include/config.h)
           echo "FW_VERSION=$FW, tag=$TAG"
@@ -82,7 +86,15 @@ jobs:
           NOTES="docs/releases/$TAG.md"
           if [ -f "$NOTES" ]; then echo "NOTES=$NOTES" >> "$GITHUB_ENV"; fi
 
+      - name: Skúšobný build – súbory na stiahnutie (Actions → Artifacts)
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ github.sha }}
+          path: out/
+
       - name: Nahranie do Release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
