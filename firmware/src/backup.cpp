@@ -2,6 +2,7 @@
 #include "config.h"
 #include "i18n.h"
 #include "display_ui.h"
+#include "stats.h"
 #include <WebServer.h>
 #include <LittleFS.h>
 #include <ArduinoJson.h>
@@ -162,6 +163,9 @@ void onBackup() {
   JsonObject nvs = doc["nvs"].to<JsonObject>();
   for (auto ns : NS_LIST) dumpNs(ns, nvs[ns].to<JsonObject>());
 
+  // Štatistiky počúvania (v11.12) – staršie verzie túto časť ignorujú
+  Stats::toJson(doc["stats"].to<JsonObject>());
+
   String out;
   serializeJsonPretty(doc, out);
   char fname[48];
@@ -316,6 +320,12 @@ void applyPending() {
   }
   File sf = LittleFS.open(STATIONS, "w");
   if (sf) { serializeJson(sd, sf); sf.close(); }
+
+  // 1b) štatistiky počúvania (v11.12), ak sú v zálohe
+  if (doc["stats"].is<JsonObject>()) {
+    File tf = LittleFS.open("/stats.json", "w");
+    if (tf) { serializeJson(doc["stats"], tf); tf.close(); }
+  }
 
   // 2) nastavenia – každý zálohovaný menný priestor sa najprv vymaže,
   //    aby chýbajúce kľúče dostali predvolené hodnoty

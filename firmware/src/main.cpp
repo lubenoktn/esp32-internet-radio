@@ -24,6 +24,10 @@
 //                   klik / otočenie = zavrieť
 //   Oznam z webu (od verzie 11.7): web -> Oznam; gong + hlas + text na displeji,
 //                   klik / otočenie = zavrieť, dvojklik = zopakovať
+//   QR kód webu (od verzie 11.12): menu -> QR kód webu; otočenie = IP / radio.local,
+//                   klik = späť. Po prvom nastavení WiFi sa ukáže sám. Počas
+//                   nastavenia WiFi je na displeji QR kód na pripojenie k Radio-Setup.
+//   Štatistiky počúvania (od verzie 11.12): web -> Štatistiky
 //   Bootovacia obrazovka (od verzie 11.6): ekvalizér, priebeh štartu, autor
 //   Plánované prepnutie stanice (od verzie 11.5): web -> Moje stanice ->
 //                   Plánované prepnutie; jednorazové alebo v dni v týždni
@@ -58,8 +62,9 @@
 #include "schedule.h"
 #include "announce.h"
 #include "reminder.h"
+#include "stats.h"
 
-enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert, Announce };
+enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert, Announce, Qr };
 
 // Čo ukázať po nečinnosti na "Práve hrá" (bity, môže ich byť viac – striedajú sa)
 enum IdleBits : uint8_t { IDLE_WEATHER = 1, IDLE_AIRCRAFT = 2, IDLE_SPACE = 4, IDLE_CALENDAR = 8,
@@ -126,13 +131,17 @@ static uint32_t annShownMs = 0;
 static const uint32_t ANN_MAX_MS = 30UL * 60 * 1000;   // sám sa zavrie po 30 min
 static bool     annIsRem = false;        // na displeji je pripomienka (v11.11)
 
+// QR kód webu (v11.12): 0 = IP adresa, 1 = radio.local
+static uint8_t  qrMode = 0;
+static const uint32_t QR_MAX_MS = 3UL * 60 * 1000;   // sám sa zavrie po 3 min
+
 // Pripomienky (v11.11): nepotvrdená sa po čase zopakuje
 static uint32_t remNextMs = 0;           // millis() ďalšieho zopakovania, 0 = nie
 
 static void setScreen(Screen s) {
   screen = s;
   screenSince = millis();
-  Encoder::setDoubleClick(s != Screen::List && s != Screen::Menu);   // bez oneskorenia
+  Encoder::setDoubleClick(s != Screen::List && s != Screen::Menu && s != Screen::Qr);   // bez oneskorenia
   // Lietadlá sa sťahujú len keď sú na displeji (pri striedaní obrazoviek
   // aj počas ostatných, aby boli pripravené)
   bool rotating = (idleMask & IDLE_AIRCRAFT) && (idleMask & ~IDLE_AIRCRAFT) &&
@@ -391,9 +400,10 @@ static void togglePlay() {
 }
 
 // ---------- Menu (dlhé stlačenie na "Práve hrá") ----------
-// Kód položky: -1 stop/hrať, -2 späť, 0 zrušiť uspávanie, >0 uspať o N minút
-static const char* menuTxt[10];
-static int         menuCode[10];
+// Kód položky: -1 stop/hrať, -2 späť, -3 vypnúť, -4 QR kód webu, 0 zrušiť uspávanie,
+// >0 uspať o N minút
+static const char* menuTxt[12];
+static int         menuCode[12];
 static int         menuN = 0, menuSel = 0;
 static char        menuCancel[32];
 
@@ -405,6 +415,7 @@ static void showMenuScreen() {
   menuN = 0;
   menuTxt[menuN] = playing ? "Stop" : L("Hrať", "Hrát", "Play");   menuCode[menuN++] = -1;
   if (!radioOff) { menuTxt[menuN] = L("Vypnúť", "Vypnout", "Turn off"); menuCode[menuN++] = -3; }
+  menuTxt[menuN] = L("QR kód webu", "QR kód webu", "Web QR code"); menuCode[menuN++] = -4;
   int left = sleepLeftS();
   if (left >= 0) {
     snprintf(menuCancel, sizeof(menuCancel), L("Zrušiť (%d min)", "Zrušit (%d min)", "Cancel (%d min)"), (left + 59) / 60);
@@ -417,10 +428,34 @@ static void showMenuScreen() {
   UI::showMenu(left >= 0 ? "MENU  Zz" : "MENU", menuTxt, menuN, menuSel);
 }
 
+// ---------- QR kód webu (v11.12) ----------
+static void showQrScreen() {
+  setScreen(Screen::Qr);
+  bool conn = WifiSetup::connected();
+  String host = qrMode ? String("radio.local") : WifiSetup::ip();
+  String url = "http://" + host + "/";
+  String hint = qrMode ? L("otoč = IP adresa, klik = späť", "otoč = IP adresa, klik = zpět", "turn = IP address, click = back")
+                       : L("otoč = radio.local, klik = späť", "otoč = radio.local, klik = zpět", "turn = radio.local, click = back");
+  if (!conn) hint = L("rádio nie je vo WiFi", "rádio není ve WiFi", "radio is not on WiFi");
+  UI::showQr(L("WEB RÁDIA", "WEB RÁDIA", "RADIO WEB"), url.c_str(), ("http://" + host).c_str(), hint.c_str());
+}
+
+// Počas nastavenia WiFi (portál): QR kód na pripojenie k sieti Radio-Setup
+static bool portalShown = false;
+static void portalCallback(const char*, const char*) {
+  portalShown = true;
+  String ap = WIFI_AP_NAME;
+  String q = WIFI_AP_PASSWORD[0] ? "WIFI:T:WPA;S:" + ap + ";P:" WIFI_AP_PASSWORD ";;" : "WIFI:T:nopass;S:" + ap + ";;";
+  UI::showQr(L("NASTAV WIFI", "NASTAV WIFI", "WIFI SETUP"), q.c_str(),
+             (String(L("Pripoj sa: ", "Připoj se: ", "Join: ")) + ap).c_str(),
+             L("potom vyber WiFi, inak 192.168.4.1", "pak vyber WiFi, jinak 192.168.4.1", "then pick WiFi, or 192.168.4.1"));
+}
+
 static void powerOff();
 static void menuClick() {
   int code = menuCode[menuSel];
   if (code == -3) { powerOff(); return; }
+  if (code == -4) { qrMode = 0; showQrScreen(); return; }
   if (code == -1) togglePlay();
   else if (code >= 0) setSleep(code);
   showPlayingScreen();
@@ -436,6 +471,7 @@ static void otaBefore() {                 // začína sa nahrávať
   blCur = pctToPwm(max<int>(disp.dayBri, 30));
   UI::setBacklight(blCur);
   if (saveAt) { saveAt = 0; saveSettings(); }   // neuložené nastavenia ulož hneď
+  Stats::saveNow();                       // štatistiky počúvania (v11.12)
   otaWasPlaying = playing;
   if (playing) AudioPlayer::stop();       // "playing" ostáva – po reštarte hrá ďalej
   Aircraft::setActive(false);             // nesťahuj lietadlá počas zápisu
@@ -817,6 +853,7 @@ static void webLangChanged() {
     case Screen::Menu:     showMenuScreen(); break;
     case Screen::IssAlert: UI::showIssAlert(alertPass); break;
     case Screen::Announce: showAnnounceScreen(); break;
+    case Screen::Qr:       showQrScreen(); break;
     default: break;                        // šetrič a nočné hodiny sa prekreslia samé
   }
 }
@@ -1012,6 +1049,12 @@ static void handleInput() {
         showPlayingScreen();
       break;
 
+    case Screen::Qr:
+      if (delta) { qrMode ^= 1; showQrScreen(); }
+      if (ev == ButtonEvent::Click || ev == ButtonEvent::DoubleClick || ev == ButtonEvent::LongPress)
+        showPlayingScreen();
+      break;
+
     case Screen::Saver:
     case Screen::Night:
     case Screen::IssAlert:
@@ -1054,6 +1097,7 @@ void setup() {
   }
 
   Stations::begin();
+  Stats::begin();                          // štatistiky počúvania (v11.12)
   prefs.begin("radio", false);
   current = constrain(prefs.getInt("station", 0), 0, Stations::count() - 1);
   volume  = prefs.getUChar("volume", VOLUME_DEFAULT);
@@ -1079,7 +1123,7 @@ void setup() {
   AudioPlayer::begin();
   AudioPlayer::setVolume(volume);
 
-  if (!WifiSetup::begin(bootStatusCallback, statusCallback)) {
+  if (!WifiSetup::begin(bootStatusCallback, portalCallback)) {
     UI::showMessage(L("WiFi sa nepripojila", "WiFi se nepřipojila", "WiFi not connected"), L("reštart o 5 s", "restart za 5 s", "restart in 5 s"));
     delay(5000);
     ESP.restart();
@@ -1114,6 +1158,7 @@ void setup() {
 
   if (wasPlaying) playStation(current);
   else            showPlayingScreen();
+  if (portalShown) { qrMode = 0; showQrScreen(); }   // nová WiFi: ukáž, kde je web (v11.12)
   lastActivity = millis();
 }
 
@@ -1148,6 +1193,7 @@ void loop() {
   uint32_t now = millis();
 
   if (saveAt && now > saveAt) { saveAt = 0; saveSettings(); }
+  Stats::loop();
 
   if (now - lastSlow > 1000) {          // pomalé úlohy raz za sekundu
     lastSlow = now;
@@ -1170,6 +1216,11 @@ void loop() {
       weatherGen = w.gen;
       UI::setWeather(w, Weather::place().c_str());
     }
+
+    // Štatistiky počúvania (v11.12): sekunda sa počíta, len keď stanica naozaj hrá
+    Stats::tick(playing && !radioOff && AudioPlayer::streaming(),
+                Stations::get(current).name, Stations::get(current).url);
+    if (screen == Screen::Qr && now - screenSince > QR_MAX_MS) showPlayingScreen();
 
     // Po 30 s nečinnosti v zozname sa vráť na "Práve hrá"
     if ((screen == Screen::List || screen == Screen::Menu) && now - lastActivity > 30000)
@@ -1234,7 +1285,7 @@ void loop() {
 
     // Šetrič obrazovky po disp.saverMin minútach (v noci s hodinami nie)
     if (!asleep && !radioOff && !wantNight && !alerting && disp.saver && disp.saverMin && !saverFail &&
-        screen != Screen::List && screen != Screen::Menu &&
+        screen != Screen::List && screen != Screen::Menu && screen != Screen::Qr &&
         now - lastActivity > disp.saverMin * 60000UL) {
       uint8_t k = pickSaver();
       if (screen != Screen::Saver || k != saverKind) showSaverScreen(k);

@@ -10,6 +10,7 @@ namespace AudioPlayer {
   bool play(const char* url);
   void stop();
   bool isPlaying();
+  bool streaming();            // stream naozaj hrá (pripojené), nie len „chce hrať“ (v11.12)
   void setVolume(uint8_t vol); // 0..VOLUME_MAX
   const char* streamTitle();   // názov skladby zo streamu (ak je)
   // Hlasová hláška (od verzie 10): rádio povie text po slovensky (Google TTS,

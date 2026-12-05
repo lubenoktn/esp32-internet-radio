@@ -1,4 +1,5 @@
 #include "web_ui.h"
+#include "stats.h"
 #include "config.h"
 #include "stations.h"
 #include "clock.h"
@@ -809,6 +810,7 @@ void begin(const Callbacks& callbacks) {
   server.on("/api/iss/refresh",      HTTP_POST, [] { Iss::refresh(); sendSky(); });
   Ota::attachWeb(server);                // aktualizácia firmvéru (záložka Systém)
   Backup::attachWeb(server);             // záloha a obnova nastavení (v11.9)
+  Stats::attachWeb(server);              // štatistiky počúvania (v11.12)
   server.onNotFound([] { server.send(404, "text/plain", "404"); });
   server.begin();
   Serial.printf("[web] http://%s\n", WiFi.localIP().toString().c_str());

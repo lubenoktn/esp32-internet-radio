@@ -1,4 +1,5 @@
 #include "ota.h"
+#include "stats.h"
 #include "config.h"
 #include "display_ui.h"
 #include <WiFi.h>
@@ -337,6 +338,7 @@ void loop() {
   uint32_t now = millis();
   if (rebootAt && (int32_t)(now - rebootAt) >= 0) {
     Serial.println("[ota] restart");
+    Stats::saveNow();                      // štatistiky počúvania (v11.12)
     delay(100);
     ESP.restart();
   }

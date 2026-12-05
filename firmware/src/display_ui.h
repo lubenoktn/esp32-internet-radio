@@ -40,7 +40,10 @@ namespace UI {
 
   // Menu (dlhé stlačenie na "Práve hrá"): položky ostávajú platné, kým je menu zobrazené
   void showMenu(const char* title, const char* const* items, int n, int sel);
-  void menuSelect(int sel);
+  void menuSelect(int sel);               // od v11.12 sa menu posúva, keď je dlhé
+
+  // QR kód (v11.12): nadpis, text kódu (napr. http://192.168.1.50/) a dva riadky pod ním
+  void showQr(const char* title, const char* text, const char* line1Utf8, const char* line2Utf8);
 
   // Testovacia obrazovka enkodéra
   void showEncoderTest(bool clk, bool dt, bool sw, long raw, long clicks, const char* last);
