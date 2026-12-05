@@ -7,16 +7,19 @@
 namespace {
   WiFiManager wm;
   WifiSetup::StatusFn statusFn = nullptr;
+  WifiSetup::StatusFn portalFn = nullptr;
 
   void onPortal(WiFiManager*) {
-    if (statusFn) statusFn(L("Nastav WiFi: pripoj sa", "Nastav WiFi: připoj se", "Set up WiFi: join"), (String(L("k sieti ", "k síti ", "network ")) + WIFI_AP_NAME).c_str());
+    WifiSetup::StatusFn fn = portalFn ? portalFn : statusFn;
+    if (fn) fn(L("Nastav WiFi: pripoj sa", "Nastav WiFi: připoj se", "Set up WiFi: join"), (String(L("k sieti ", "k síti ", "network ")) + WIFI_AP_NAME).c_str());
   }
 }
 
 namespace WifiSetup {
 
-bool begin(StatusFn status) {
+bool begin(StatusFn status, StatusFn portal) {
   statusFn = status;
+  portalFn = portal;
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);              // menej výpadkov pri streamovaní
 

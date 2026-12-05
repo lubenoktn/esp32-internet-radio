@@ -22,6 +22,7 @@
 //   Prelet ISS:     pár minút pred viditeľným preletom ukáže odpočet a smer,
 //                   voliteľne hlasová hláška (od verzie 10; web -> Vesmír);
 //                   klik / otočenie = zavrieť
+//   Bootovacia obrazovka (od verzie 11.6): ekvalizér, priebeh štartu, autor
 //   Plánované prepnutie stanice (od verzie 11.5): web -> Moje stanice ->
 //                   Plánované prepnutie; jednorazové alebo v dni v týždni
 //   Kdekoľvek:      podržať 5 s = vymazať WiFi a spustiť nastavenie
@@ -181,6 +182,12 @@ static void encoderTestMode() {
 
 static void statusCallback(const char* l1, const char* l2) {
   UI::showMessage(l1, l2);
+}
+
+// Počas štartu: kroky pripájania WiFi idú na bootovaciu obrazovku (v11.6)
+static void bootStatusCallback(const char* l1, const char* l2) {
+  if (l2 && l2[0]) UI::bootStep((String(l1) + "  " + l2).c_str(), 45);   // pripojená + IP
+  else             UI::bootStep(l1, 20);
 }
 
 static void scheduleSave() { saveAt = millis() + 3000; }
@@ -894,7 +901,6 @@ void setup() {
   Namedays::begin();                       // kalendár menín SK / CZ (v11)
   Encoder::begin();
   UI::begin();
-  UI::showMessage(L("Internetové rádio", "Internetové rádio", "Internet radio"), L("štartujem...", "startuji...", "starting..."));
 
   if (digitalRead(PIN_ENC_SW) == LOW) {   // tlačidlo držané pri štarte
     delay(50);
@@ -908,10 +914,9 @@ void setup() {
   startVol = prefs.getUChar("startVol", START_VOL_DEFAULT);
   if (startVol != START_VOL_LAST) volume = min<uint8_t>(startVol, VOLUME_MAX);  // štartovacia hlasitosť
   rotation = prefs.getUChar("rotation", TFT_ROTATION) & 3;
-  if (rotation != TFT_ROTATION) {
-    UI::setRotation(rotation);
-    UI::showMessage(L("Internetové rádio", "Internetové rádio", "Internet radio"), L("štartujem...", "startuji...", "starting..."));
-  }
+  if (rotation != TFT_ROTATION) UI::setRotation(rotation);
+  UI::bootBegin();                         // bootovacia obrazovka (v11.6)
+  UI::bootStep(L("Štartujem...", "Startuji...", "Starting..."), 8);
   bool wasPlaying = prefs.getBool("playing", true);
   radioOff = !wasPlaying && prefs.getBool("off", false);
   UI::setPowerOff(radioOff);
@@ -928,12 +933,15 @@ void setup() {
   AudioPlayer::begin();
   AudioPlayer::setVolume(volume);
 
-  if (!WifiSetup::begin(statusCallback)) {
+  if (!WifiSetup::begin(bootStatusCallback, statusCallback)) {
     UI::showMessage(L("WiFi sa nepripojila", "WiFi se nepřipojila", "WiFi not connected"), L("reštart o 5 s", "restart za 5 s", "restart in 5 s"));
     delay(5000);
     ESP.restart();
   }
   Clock::begin();
+  UI::bootStep(L("Synchronizujem čas...", "Synchronizuji čas...", "Syncing time..."), 60);
+  for (uint32_t t0 = millis(); !Clock::valid() && millis() - t0 < 4000; ) delay(50);  // max 4 s
+  UI::bootStep(L("Načítavam počasie...", "Načítám počasí...", "Loading weather..."), 78);
   Weather::begin();
   Aircraft::begin();
   Iss::begin();
@@ -952,7 +960,9 @@ void setup() {
   WebUI::begin(cb);
   Ota::begin({ otaBefore, otaAfter });     // nahrávanie z VS Code cez WiFi
   UI::setAddress(WifiSetup::ip().c_str());
-  delay(1500);                             // nech je vidieť IP adresa
+  UI::bootStep(wasPlaying ? L("Spúšťam rádio...", "Spouštím rádio...", "Starting radio...")
+                          : L("Hotovo", "Hotovo", "Ready"), 100);
+  UI::bootEnd(1200);                       // pruh dobehne, chvíľu je vidieť
 
   if (wasPlaying) playStation(current);
   else            showPlayingScreen();

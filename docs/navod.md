@@ -33,6 +33,10 @@ V menu je Stop/Hrať, Vypnúť, Uspať o 15–90 min (a Zrušiť, keď uspávani
 
 Podrž gombík → menu → *Uspať o 15–90 min*, alebo na webe 💤 Uspávanie. Poslednú minútu sa rádio postupne stišuje, potom prestane hrať a displej zhasne (v noci ostanú stlmené hodiny). Prvý dotyk gombíka len rozsvieti displej; hrať znova spustíš v menu *Hrať*, výberom stanice alebo na webe.
 
+## 🎛 Bootovacia obrazovka (od verzie 11.6)
+
+Po zapnutí rádio ukáže nápis, verziu, animovaný ekvalizér a pruh priebehu štartu (WiFi, čas, počasie). Dole je autor. Texty sú v jazyku podľa nastavenia.
+
 ## ⏰ Plánované prepnutie stanice (od verzie 11.5)
 
 Web → záložka **Moje stanice** → *Plánované prepnutie*: vyber stanicu, kedy (**jednorazovo** dátum a čas, alebo **opakovane** vo vybrané dni v týždni) a klikni *Pridať plán*.

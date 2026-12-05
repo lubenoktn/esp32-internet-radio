@@ -11,6 +11,12 @@ namespace UI {
 
   void showMessage(const char* line1, const char* line2 = "");
 
+  // Bootovacia obrazovka (v11.6): ekvalizér, kroky štartu, priebeh 0..100.
+  // bootEnd() treba zavolať pred inou obrazovkou (showMessage to urobí samo).
+  void bootBegin();
+  void bootStep(const char* textUtf8, int pct);
+  void bootEnd(uint32_t holdMs = 0);
+
   // Aktualizácia firmvéru: nadpis, druhý riadok a priebeh 0..100 (-1 = bez pruhu)
   void showUpdate(const char* line1, const char* line2, int pct);
 
