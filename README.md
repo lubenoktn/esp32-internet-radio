@@ -82,6 +82,13 @@ Celé sa ovláda jedným enkodérom a cez webovú stránku `http://radio.local` 
 
 Všetky piny sa dajú zmeniť v [`firmware/include/config.h`](firmware/include/config.h). Hlasnejší zvuk: pin **GAIN** na MAX98357A (nezapojený 9 dB, na GND 12 dB, cez 100 kΩ na GND 15 dB).
 
+## Hotový firmvér na stiahnutie
+
+Každá verzia má hotový **`firmware.bin`** v [**Releases**](https://github.com/lubenoktn/esp32-internet-radio/releases/latest) – netreba VS Code ani PlatformIO.
+
+- **`firmware.bin`** – aktualizácia rádia, ktoré už beží: web rádia → záložka **Systém** → vyber súbor → nahrať. Nastavenia zostanú.
+- **`firmware-full.bin`** (ak je pri verzii) – úplný obraz pre **novú / prázdnu dosku**, nahráva sa káblom od adresy `0x0` (napr. [ESP Web Flasher](https://espressif.github.io/esptool-js/) v Chrome/Edge). Najistejšie je však prvé nahratie z VS Code podľa postupu nižšie.
+
 ## Ako to nahrať
 
 1. Nainštaluj **VS Code** a v ňom rozšírenie **PlatformIO IDE**.
@@ -91,7 +98,7 @@ Všetky piny sa dajú zmeniť v [`firmware/include/config.h`](firmware/include/c
 5. Na displeji sa objaví QR kód a „Nastav WiFi“: mobilom sa pripoj k sieti **Radio-Setup**, vyber svoju WiFi a zadaj heslo. Heslo sa ukladá len v pamäti rádia, v kóde nie je.
 6. Rádio ukáže QR kód webu – naskenuj ho alebo otvor `http://radio.local` a pridaj si stanice.
 
-Ďalšie verzie už nahráš bez kábla: **Build** → web rádia → záložka **Systém** → `firmware.bin`.
+Ďalšie verzie už nahráš bez kábla: stiahni `firmware.bin` z [Releases](https://github.com/lubenoktn/esp32-internet-radio/releases/latest) (alebo **Build** vo VS Code) → web rádia → záložka **Systém** → `firmware.bin`.
 Podrobný technický popis, ovládanie a riešenie problémov sú v [firmware/README.md](firmware/README.md).
 
 ### Návod na použitie
@@ -160,3 +167,9 @@ Krátky príbeh projektu: [docs/clanok.md](docs/clanok.md).
 
 [MIT](LICENSE). Zvuk používa knižnicu [ESP32-audioI2S](https://github.com/schreibfaul1/ESP32-audioI2S) (GPL-3.0), ktorá sa sťahuje pri builde – hotový firmvér s ňou teda podlieha GPL-3.0. Knižnica SGP4 v `firmware/lib/sgp4` pochádza z balíka [python-sgp4](https://github.com/brandon-rhodes/python-sgp4) (MIT), QR kód [qrcodegen](https://www.nayuki.io/page/qr-code-generator-library) od Nayuki (MIT).
 Dáta: Open-Meteo (CC BY 4.0), adsb.lol (ODbL), CelesTrak, radio-browser.info. Hlasové hlášky: Google Translate TTS.
+
+## Vydanie novej verzie (pre autora)
+
+1. Zvýš `FW_VERSION` vo [`firmware/include/config.h`](firmware/include/config.h) (napr. `"11.16"`) a voliteľne pridaj popis do `docs/releases/v11.16.md`.
+2. Na GitHube: **Releases → Draft a new release → Choose a tag** → napíš `v11.16` → **Create new tag** → **Publish release**.
+3. Akcia [Release firmvéru](.github/workflows/release.yml) za pár minút zostaví firmvér a priloží `firmware.bin` (a `firmware-full.bin`) k vydaniu.
