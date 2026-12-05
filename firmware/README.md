@@ -13,9 +13,29 @@ Zvuk ide cez I2S zosilňovač MAX98357A (od verzie 9).
 | | RES / DC / BLK | 16 / 15 / 7 |
 | | VCC / GND | 3V3 / G |
 | MAX98357A | BCLK / LRC / DIN | 4 / 5 / 6 |
-| | Vin / GND | 5V / G |
+| | Vin / GND | 5Vin / G (pozor na prepojku IN-OUT, pozri „Keď zvuk nehrá“) |
 
 Všetky piny sú v `include/config.h`.
+
+## Novinky vo verziách 11.5 – 11.15
+
+Podrobnosti ku každej funkcii sú v [návode](../docs/navod.md) a na webe rádia v záložke **Návod**.
+
+| Verzia | Čo pribudlo |
+|---|---|
+| **11.15** | Záložka **🖥 Displej** na webe: obraz displeja naživo (kópia v PSRAM, posiela sa stlačený len keď je záložka otvorená) a **virtuálny gombík** – otočenie, klik, 2× klik, podržať; koliesko myši, šípky, Enter, ťahanie prstom. `src/shadow_tft.h`, `src/screen_web.*` |
+| **11.14** | **Režim pre seniorov** (záložka 👵 Senior): lieky so záznamom, hovoriace hodiny, veľké písmo, jednoduchý režim, minimálna hlasitosť, rodinný kalendár iCal, nočné svetlo. `src/senior.*`, `src/family_cal.*` |
+| **11.13** | **Katalóg žánrov a krajín na rádiu** (menu → Katalóg staníc), skúška stanice a uloženie podržaním, predvolene aj exotické krajiny; 11.13.1 záložné servery a dôvod chyby na displeji. `src/catalog.*` |
+| **11.12** | **QR kód webu** na displeji (aj QR na pripojenie k Radio-Setup), posúvacie menu; **štatistiky počúvania** (záložka 📊). `src/qrcodegen.*`, `src/stats.*` |
+| **11.11** | **Pripomienky** – jednorazové / opakované, gong + hlas + text, potvrdenie klikom, opakovanie nepotvrdených. `src/reminder.*` |
+| **11.10** | Oprava lietadiel: HTTPS (mbedTLS) buffery sa berú z PSRAM, lebo vnútornej RAM bolo málo. Pomáha aj počasiu, ISS a hláškam. `src/tls_mem.*` |
+| **11.9** | **Záloha a obnova nastavení** (Systém → 💾): jeden JSON so stanicami a nastaveniami, bez WiFi. `src/backup.*` |
+| **11.8** | **Rovnomerná hlasitosť** – vlastná tabuľka `VOLUME_DB_TABLE` v `config.h`, krok 2,2 dB. |
+| **11.7** | **Oznam z webu** – gong (`announce`), Google TTS v jazyku rozhrania, text veľkým písmom; rýchle hlášky. `src/announce.*` |
+| **11.6** | **Bootovacia obrazovka** s ekvalizérom, verziou a priebehom štartu. `src/boot_screen.*` |
+| **11.5** | **Plánované prepnutie stanice** – jednorazovo / v dni týždňa, voliteľne aj zapne rádio (max. 12 plánov). `src/schedule.*` |
+
+Verzie 11.5 – 11.15 sú preložené a otestované v počítači, ale nie všetky ešte na skutočnom rádiu.
 
 ## Novinky vo verzii 11.4
 
@@ -283,12 +303,30 @@ src/weather_screen.*  rozloženie obrazovky Počasie
 src/aircraft.*        lietadlá z adsb.lol (úloha na pozadí), okruh, skrývanie na zemi
 src/aircraft_screen.* radar, zoznam a detail na obrazovke Lietadlá
 src/audio_player.*    prehrávač – ESP32-audioI2S cez I2S (MAX98357A), vlastná úloha na pozadí
+src/i18n.*            texty SK / CZ / EN
+src/lcd_font*         vlastné písmo s diakritikou
+src/namedays.*, calendar_data*.h  meniny a sviatky SK / CZ
+src/astro.*, iss*.*   Mesiac, Slnko, ISS (SGP4) a upozornenie pred preletom
+src/space_screen.*, calendar_screen.*, saver_screen.*  obrazovky Vesmír, Meniny, šetrič
+src/ota.*             aktualizácia cez WiFi
+src/boot_screen.*     bootovacia obrazovka
+src/schedule.*        plánované prepnutie stanice
+src/announce.*        oznamy (gong + hlas + displej)
+src/reminder.*        pripomienky
+src/backup.*          záloha a obnova nastavení
+src/tls_mem.*         HTTPS buffery v PSRAM
+src/qrcodegen.*       QR kód (Nayuki, MIT)
+src/stats.*           štatistiky počúvania
+src/catalog.*         katalóg žánrov a krajín na rádiu
+src/senior.*, family_cal.*  režim pre seniorov, rodinný kalendár iCal
+src/shadow_tft.h, screen_web.*  kópia displeja a virtuálny gombík pre web
 ```
 
 ## Keď zvuk nehrá
 
 - Na displeji stále „Pripájam sa...“ alebo „Stanica neodpovedá“: stanica je mimo prevádzky alebo zmenila adresu – skús inú, prípadne ju nájdi znova cez vyhľadávanie na webe.
 - Displej ukazuje názov skladby, ale je ticho: skontroluj BCLK→4, LRC→5, DIN→6, Vin→5V, GND a reproduktor na svorkách + / −. Hlasitosť nesmie byť 0.
+- Ticho a na pine **5Vin** nie je 5 V: na doske ESP32-S3 spoj cínom plôšky **IN-OUT** pri USB konektore – bez nich sa 5 V z USB na pin nedostane.
 - Podrobnosti v Serial Monitore: riadky `[audio] ...`. Ešte viac vypíše `AUDIO_DEBUG 1` v `config.h`.
 - Praská alebo seká: slabá WiFi (pozri silu signálu v hlavičke displeja) alebo slabý zdroj – zosilňovač berie pri hlasnom zvuku aj 0,5 A z 5 V.
 
