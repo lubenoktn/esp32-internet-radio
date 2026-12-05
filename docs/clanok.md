@@ -1,6 +1,6 @@
 # Rádio, ktoré vie viac než hrať
 
-*Krátky pokec o tom, ako z jednej dosky, malého displeja a gombíka vzniklo stolové rádio, ktoré ukazuje lietadlá nad domom aj to, kedy preletí ISS.*
+*Krátky pokec o tom, ako z jednej dosky, malého displeja a gombíka vzniklo stolové rádio, ktoré ukazuje lietadlá nad domom, ohlási prelet ISS a pripomenie lieky.*
 
 ## Prečo
 
@@ -22,19 +22,30 @@ A keď už má rádio displej a internet, bola by škoda, aby len ukazovalo náz
 
 Celé sa to ovláda jedným gombíkom: otočenie, klik, dvojklik a podržanie. Dvojklikom sa listuje medzi obrazovkami, keď sa rádia nikto nedotýka, obrazovky sa striedajú samy.
 
+## Zvuk a hlas
+
+Vo verzii 9 prišiel najväčší krok: **zvuk**. Malý zosilňovač MAX98357A berie digitálny zvuk (I2S) priamo z dosky, takže netreba žiadny analógový medzistupeň. Rádio prehrá MP3, AAC aj HLS streamy, názov skladby berie priamo zo streamu a pri uspávaní sa pomaly stíši. Jedna nástraha: na doske ESP32-S3 treba spojiť cínom plôšky **IN-OUT**, inak na pine 5V nie je napätie a zosilňovač mlčí.
+
+Keď už rádio hrá, môže aj hovoriť. Pred preletom ISS ohlási, že stanica bude o chvíľu nad nami. Z mobilu v inej izbe mu napíšem **oznam** („Obed je na stole!“) – rádio stíši stanicu, zahrá gong a prečíta ho nahlas. Pribudli **pripomienky** (smeti v utorok večer) a nakoniec celý **režim pre seniorov**: pripomenie lieky a zapíše, či si ich človek vzal, dvojklikom povie čas, počasie a meniny, vie veľké písmo, jednoduché ovládanie a prečíta udalosti z rodinného Google Kalendára. Nič z toho neposiela správy von z domu.
+
+## Web, ktorý vie stále viac
+
+Rozhranie je **po slovensky, česky aj anglicky** a menný kalendár môže byť slovenský alebo český. Na webe rádia je návod, plánované prepnutie stanice (jednoduchý budík), záloha nastavení do jedného súboru, štatistiky počúvania a katalóg, z ktorého si na rádiu priamo gombíkom vyberiem žáner alebo krajinu – kubánsku salsu, malijské blues alebo havajské rádio. A posledná novinka: **displej rádia naživo na webe** s virtuálnym gombíkom. ESP32 nevie z displeja čítať, tak si rádio každý nakreslený pixel ukladá aj do PSRAM a web si obraz ťahá stlačený.
+
 ## Čo ma naučilo
 
 - **Displej bez CS pinu** potrebuje SPI režim 3, inak ostane čierny.
-- **PSRAM je zlato.** Animácie sa kreslia do pamäte a na displej idú naraz, takže nič nebliká. Bez 8 MB PSRAM by to nešlo.
+- **PSRAM je zlato.** Animácie sa kreslia do pamäte a na displej idú naraz, takže nič nebliká. Aj HTTPS spojenia si museli pamäť brať z PSRAM – vo vnútornej RAM popri streame a webe nezostalo miesto a lietadlá prestali chodiť.
+- **Hlasitosť nie je lineárna.** Pôvodná krivka knižnice mala dolnú polovicu gombíka skoro potichu; vlastná tabuľka s rovnakým krokom v decibeloch pôsobí oveľa prirodzenejšie.
 - **Aktualizácia cez WiFi** šetrí veľa behania s káblom. Nová verzia sa zapíše vedľa starej a ak by trikrát po sebe spadla, rádio sa samo vráti k predchádzajúcej.
 - **Windows a dlhé cesty** – PlatformIO pri prvom builde potreboval zapnúť podporu dlhých ciest vo Windows.
 
 ## Krabička
 
-Elektronika zatiaľ žije na breadboarde, ale krabička je navrhnutá: retro stolové rádio 15 × 9 × 8 cm s mriežkou reproduktora, displejom a veľkým gombíkom. Model je v OpenSCADe a dá sa vytlačiť bez podpier. Fajn trik: pri tlači lícom dole stačí po prvých vrstvách vymeniť filament a ozdobné linky budú dvojfarebné.
+Krabička je 3D tlačená v retro štýle a navrhnutá v OpenSCADe podľa skutočne zmeraných dielov. Prvá verzia mala 15 × 9 × 8 cm, dnes sú dve rovnocenné: **v3** (122 × 84 × 58 mm, ESP32 naprieč a USB-C z boku – tú mám vytlačenú) a **v2** (o 14 mm hlbšia, USB-C zozadu). Reproduktor Ø40 mm sa zacvakne do krúžku so západkami, predný diel sa tlačí lícom dole bez podpier. Pôvodný gombík stál na hriadeli enkodéra asi 6 mm nad panelom, tak pribudol kompaktný gombík Ø22 mm, ktorý dosadne tesne nad čelo.
 
 ## Čo ďalej
 
-Vo verzii 9 prišiel najväčší krok: **zvuk**. Rádio prehrá MP3, AAC aj HLS streamy cez zosilňovač MAX98357A, názov skladby berie priamo zo streamu a pri uspávaní sa pomaly stíši. Ďalej príde budík so stanicou, ktorá sa ráno pomaly zosilňuje, upozornenie pred preletom ISS a senzor teploty v izbe.
+Na zozname je plnohodnotný budík s postupným zosilnením, web ako appka na ploche mobilu, senzor teploty a vlhkosti v izbe a inštalácia do novej dosky priamo z prehliadača.
 
 Kód, zapojenie aj model krabičky sú v tomto repozitári. Ak si to postavíš, budem rád, keď dáš vedieť. 📻
