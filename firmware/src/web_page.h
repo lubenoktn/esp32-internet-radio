@@ -659,6 +659,9 @@ ak by nová verzia nefungovala, rádio sa vráti na predchádzajúcu.</li>
     <div class="dim" style="margin-top:10px;font-size:13px">Tlačidlá robia to isté ako gombík na rádiu. Koliesko myši alebo ťahanie prstom po obraze = otáčanie,
       klávesy ← → = otáčanie, Enter = klik, D = 2× klik, H = podržať.</div>
     <div id="lcdErr" class="dim" style="margin-top:6px;font-size:13px"></div>
+  </div>
+</section>
+
 <section id="pSe" class="hide">
   <div class="card">
     <b>👵 Režim pre seniorov</b>
