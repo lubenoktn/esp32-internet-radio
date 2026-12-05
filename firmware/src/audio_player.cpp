@@ -241,6 +241,7 @@ void stop() {
   xSemaphoreGive(mtx);
 }
 bool isPlaying() { return wantPlay; }
+bool streaming() { return wantPlay && state == 2; }   // naozaj hrá (v11.12)
 void setVolume(uint8_t v) {
   xSemaphoreTake(mtx, portMAX_DELAY);
   wantVol = min<int>(v, VOLUME_MAX);
@@ -471,6 +472,7 @@ void stop() {
   xSemaphoreGive(mtx);
 }
 bool isPlaying()          { return playing; }
+bool streaming()          { return playing; }
 void setVolume(uint8_t v) { Serial.printf("[audio] volume: %u\n", v); }
 void speak(const char* t, uint8_t) { Serial.printf("[audio] hlaska (atrapa): %s\n", t); }
 bool speaking()           { return false; }

@@ -20,6 +20,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
 #include "i18n.h"
+#include "qrcodegen.h"
 
 namespace {
   // displej s podporou slovenskej diakritiky (lcd_font.h)
@@ -43,7 +44,7 @@ namespace {
   int lastSel = -1, lastPlay = -1;
   int lastRssi = 1, lastConn = -1;
 
-  enum class View { Other, List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert, Announce };
+  enum class View { Other, List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert, Announce, Qr };
   View view = View::Other;
   String lastClock, lastDate;   // naposledy nakreslené
   String knownClock = "--:--", knownDate;
@@ -615,11 +616,12 @@ void showNotice(const char* title, const char* textUtf8) {
 
 // ---------------- Menu (dlhé stlačenie na "Práve hrá") ----------------
 static const char* const* menuItems = nullptr;
-static int menuN = 0, menuSel = 0;
+static int menuN = 0, menuSel = 0, menuTop = 0, menuRows = 0;
 static const int MENU_ROW = 26;
 
 static void drawMenuRow(int i) {
-  int y = HEADER_H + 6 + i * MENU_ROW;
+  if (i < menuTop || i >= menuTop + menuRows) return;
+  int y = HEADER_H + 6 + (i - menuTop) * MENU_ROW;
   bool sel = i == menuSel;
   uint16_t bg = sel ? C_SEL_BG : C_BG;
   tft.fillRect(0, y, W, MENU_ROW, bg);
@@ -627,7 +629,22 @@ static void drawMenuRow(int i) {
   tft.setTextSize(2);
   tft.setTextColor(sel ? C_TEXT : C_DIM, bg);
   tft.setCursor(12, y + 5);
-  tft.print(fit(menuItems[i], (W - 20) / 12));
+  tft.print(fit(menuItems[i], (W - 26) / 12));
+}
+
+// Šípky vpravo: v menu je viac položiek, než sa zmestí (v11.12)
+static void drawMenuArrows() {
+  if (menuN <= menuRows) return;
+  int x = W - 9, yTop = HEADER_H + 8, yBot = HEADER_H + 6 + menuRows * MENU_ROW - 8;
+  uint16_t up = menuTop > 0 ? C_ACCENT : C_BG, dn = menuTop + menuRows < menuN ? C_ACCENT : C_BG;
+  tft.fillTriangle(x, yTop, x - 4, yTop + 5, x + 4, yTop + 5, up);
+  tft.fillTriangle(x, yBot + 5, x - 4, yBot, x + 4, yBot, dn);
+}
+
+static void drawMenuAll() {
+  tft.fillRect(0, HEADER_H, W, H - HEADER_H, C_BG);
+  for (int i = menuTop; i < menuTop + menuRows && i < menuN; i++) drawMenuRow(i);
+  drawMenuArrows();
 }
 
 void showMenu(const char* title, const char* const* items, int n, int sel) {
@@ -635,11 +652,11 @@ void showMenu(const char* title, const char* const* items, int n, int sel) {
   menuItems = items;
   menuN = n;
   menuSel = sel;
+  menuRows = min(n, (H - HEADER_H - 6) / MENU_ROW);
+  menuTop = constrain(sel - menuRows + 1, 0, max(0, n - menuRows));
   tft.fillScreen(C_BG);
   drawHeader(title);
-  int maxRows = (H - HEADER_H - 6) / MENU_ROW;
-  if (menuN > maxRows) menuN = maxRows;
-  for (int i = 0; i < menuN; i++) drawMenuRow(i);
+  drawMenuAll();
   paintClock();
 }
 
@@ -647,9 +664,61 @@ void menuSelect(int sel) {
   if (view != View::Menu || sel == menuSel || sel < 0 || sel >= menuN) return;
   int old = menuSel;
   menuSel = sel;
+  if (sel < menuTop || sel >= menuTop + menuRows) {     // posuň zoznam
+    menuTop = sel < menuTop ? sel : sel - menuRows + 1;
+    drawMenuAll();
+    return;
+  }
   drawMenuRow(old);
   drawMenuRow(sel);
+  drawMenuArrows();
 }
+
+// ---------------- QR kód (v11.12) ----------------
+void showQr(const char* title, const char* text, const char* line1Utf8, const char* line2Utf8) {
+  BootScreen::end();
+  view = View::Qr;
+  updShown = false;
+  tft.fillScreen(C_BG);
+  drawHeader(title);
+  paintClock();
+
+  static uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(10)];
+  static uint8_t tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(10)];
+  bool ok = qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_MEDIUM, 1, 10,
+                                 qrcodegen_Mask_AUTO, true);
+  const int textH = (line2Utf8 && *line2Utf8) ? 34 : 22;    // miesto na text pod kódom
+  const int top = HEADER_H + 4, avail = min(W - 8, H - top - textH);
+  int qrBottom = top;
+  if (ok) {
+    int n = qrcodegen_getSize(qr);
+    int quiet = 2;                                           // biely okraj (moduly)
+    int scale = avail / (n + 2 * quiet);
+    if (scale < 1) scale = 1;
+    int px = (n + 2 * quiet) * scale;
+    int x0 = (W - px) / 2, y0 = top + (avail - px) / 2;
+    tft.fillRect(x0, y0, px, px, 0xFFFF);
+    for (int y = 0; y < n; y++)
+      for (int x = 0; x < n; x++)
+        if (qrcodegen_getModule(qr, x, y))
+          tft.fillRect(x0 + (x + quiet) * scale, y0 + (y + quiet) * scale, scale, scale, 0x0000);
+    qrBottom = y0 + px;
+  } else {
+    Gfx::printCentered(tft, W / 2, top + avail / 2, 2, C_DIM, "QR ?");
+    qrBottom = top + avail;
+  }
+  int y = qrBottom + 4;
+  if (line1Utf8 && *line1Utf8) {
+    String l1 = toLcd(line1Utf8);
+    uint8_t sz = Gfx::textW(l1.c_str(), 2) <= W - 8 ? 2 : 1;
+    if (sz == 1 && Gfx::textW(l1.c_str(), 1) > W - 4) l1 = fit(line1Utf8, (W - 4) / 6);
+    Gfx::printCentered(tft, W / 2, y + (sz == 1 ? 4 : 0), sz, C_TEXT, l1.c_str());
+    y += 18;
+  }
+  if (line2Utf8 && *line2Utf8)
+    Gfx::printCentered(tft, W / 2, y, 1, C_DIM, fit(line2Utf8, (W - 4) / 6).c_str());
+}
+
 void updateTitle(const char* title) { if (view == View::Playing) drawTitle(title); }
 void updateState(bool playing) {
   lastPlaying = playing;
