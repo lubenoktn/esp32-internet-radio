@@ -9,6 +9,7 @@
 // Plánované prepnutie stanice (od verzie 11.5)
 // Oznam z webu na rádio: gong + hlas + text na displeji (od verzie 11.7)
 // Štatistiky počúvania (od verzie 11.12)
+// Režim pre seniorov (od verzie 11.14)
 #include <pgmspace.h>
 
 static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
@@ -86,6 +87,8 @@ td.r,th.r{text-align:right}
 .cal td{padding:3px 4px}.cal .we{color:var(--acc)}.cal .off{color:#f66}
 .chk{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px}
 .chk.hide{display:none}
+.sw{display:flex;align-items:center;gap:8px;cursor:pointer}
+.sw input{width:20px;height:20px;accent-color:var(--acc)}
 #moonC{float:left;margin-right:12px}
 .bar{height:22px;background:#262626;border:1px solid #3a3a3a;border-radius:8px;overflow:hidden;margin-top:10px}
 .bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
@@ -139,6 +142,7 @@ textarea{width:100%;font:inherit;color:var(--text);background:#262626;border:1px
   <button id="tW">Počasie</button>
   <button id="tA">Lietadlá</button>
   <button id="tV">Vesmír</button>
+  <button id="tSe">👵 Senior</button>
   <button id="tSt">📊 Štatistiky</button>
   <button id="tS">Systém</button>
   <button id="tH">Návod</button>
@@ -572,6 +576,15 @@ alebo <b>opakovane</b> (dni v týždni a čas) a klikni <i>Pridať pripomienku</
 <li>V <b>nočnom režime</b> len svieti na displeji bez zvuku (dá sa zmeniť: „aj v noci so zvukom“).</li>
 <li>Ak bolo rádio v ten čas odpojené z prúdu dlhšie ako 15 min, jednorazová pripomienka prepadne.</li>
 </ul></div>
+  <div class="card" data-h="mSen"><b>👵 Režim pre seniorov</b>
+<p>Záložka <i>Senior</i>: každú funkciu zapneš zvlášť, vypnuté funguje ako doteraz.</p>
+<ul class="mu">
+<li><b>Lieky:</b> pripomienka „Čas na lieky“, na displeji LIEKY; <b>klik</b> = vzal som si (zapíše sa do záznamu).</li>
+<li><b>Hovoriace hodiny:</b> <b>dvojklik</b> povie čas, dátum, počasie a meniny (aj v noci na zhasnutom displeji); voliteľne každú hodinu.</li>
+<li><b>Veľké písmo:</b> obrazovka Práve hrá s veľkými hodinami a stanicou. <b>Jednoduchý režim:</b> klik = ďalšia stanica.</li>
+<li><b>Minimálna hlasitosť:</b> gombíkom sa nedá stíšiť úplne. <b>Nočné svetlo:</b> v noci slabé teplé svetlo s hodinami.</li>
+<li><b>Rodinný kalendár:</b> tajná adresa iCal (Google Kalendár) – lekár, narodeniny deň vopred a v deň udalosti.</li>
+</ul></div>
   <div class="card" data-h="mIss"><b>🛰️ Upozornenie na ISS</b>
 <p>Keď ho zapneš (záložka Vesmír), rádio pred preletom vesmírnej stanice ukáže odpočet, smer a dráhu na oblohe
 a môže povedať hlášku. Klik alebo otočenie ho zavrie. Keď je rádio vypnuté, upozorní len na displeji;
@@ -615,6 +628,107 @@ otvorí sa stránka (inak <code>192.168.4.1</code>), vyber svoju WiFi a zadaj he
 <li><b>Aktualizácia:</b> záložka Systém → vyber <code>firmware.bin</code> → Nahrať do rádia. Stanice, WiFi a nastavenia ostanú;
 ak by nová verzia nefungovala, rádio sa vráti na predchádzajúcu.</li>
 </ul></div>
+</section>
+
+<section id="pSe" class="hide">
+  <div class="card">
+    <b>👵 Režim pre seniorov</b>
+    <div class="dim" style="margin-top:6px;font-size:14px" data-h="seIntro">Každú funkciu zapneš zvlášť – čo je vypnuté, rádio robí ako doteraz.
+      Nič z toho neposiela správy von z domu. Nastavenia sú aj v zálohe nastavení.</div>
+  </div>
+  <div class="card">
+    <label class="sw"><input type="checkbox" id="sePills"> <b>💊 Lieky</b></label>
+    <div id="sePillsD" class="hide">
+      <ul id="seMedList" style="margin-top:6px"></ul>
+      <input type="text" id="seMedText" maxlength="100" style="margin-top:8px;width:100%;box-sizing:border-box" placeholder="Ktoré lieky… (napr. Ranné lieky – 1 tableta)">
+      <span id="seMedDays" class="chk"></span>
+      <div class="row" style="margin-top:8px">
+        <span class="dim">o</span><input type="time" id="seMedTime">
+        <button class="pri" id="seMedAdd">💊 Pridať liek</button>
+      </div>
+      <div style="margin-top:12px"><b style="font-size:15px">Záznam</b> <span class="dim">✔ vzal(a) si · ✖ nepotvrdené</span></div>
+      <ul id="seMedLog" style="margin-top:4px"></ul>
+      <div class="row" style="margin-top:6px"><button class="sm" id="seMedClear">🗑 Vymazať záznam</button></div>
+      <div class="dim" style="margin-top:8px;font-size:13px" data-h="sePillsH">V nastavený čas zaznie gong, rádio povie „Čas na lieky: …“ a na displeji je
+        veľkým písmom <b>LIEKY</b>. <b>Klik</b> na gombík = „Vzal som si“ – zapíše sa čas. Nepotvrdené sa zopakuje ako ostatné pripomienky
+        (záložka Oznam), a ak ani potom nik nepotvrdí, v zázname je ✖. Lieky sa ukazujú aj medzi pripomienkami so značkou 💊.</div>
+    </div>
+  </div>
+  <div class="card">
+    <label class="sw"><input type="checkbox" id="seTalk"> <b>🗣️ Hovoriace hodiny</b></label>
+    <div id="seTalkD" class="hide">
+      <div class="row" style="margin-top:8px">
+        <label><input type="checkbox" id="seTalkW"> povedať aj dátum, počasie a meniny</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label><input type="checkbox" id="seHourly"> každú celú hodinu povedať čas</label>
+        <span class="dim">od</span><select id="seHFrom"></select><span class="dim">do</span><select id="seHTo"></select>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="sm" id="seSay">▶ Vyskúšať</button></div>
+      <div class="dim" style="margin-top:8px;font-size:13px" data-h="seTalkH"><b>Dvojklik</b> na gombík (na obrazovke Práve hrá, aj na zhasnutom
+        alebo nočnom displeji) nahlas povie čas, napr. „Je 10 hodín 25 minút. Dnes je sobota 5. decembra. Vonku 3 stupne, zamračené.“
+        Aj v menu (podržať gombík) → <i>Povedz čas</i>. Počasie je potom na displeji len po nečinnosti. Každú hodinu hovorí len mimo nočného režimu.</div>
+    </div>
+  </div>
+  <div class="card">
+    <label class="sw"><input type="checkbox" id="seBig"> <b>🔠 Veľké písmo a kontrast</b></label>
+    <div class="dim" style="margin-top:6px;font-size:13px" data-h="seBigH">Obrazovka Práve hrá: veľké hodiny, dátum a teplota, názov stanice veľkým žltým
+      písmom, stav a hrubý pruh hlasitosti. Bez názvu skladby a drobností.</div>
+  </div>
+  <div class="card">
+    <label class="sw"><input type="checkbox" id="seSimple"> <b>🎛️ Jednoduchý režim</b></label>
+    <div id="seSimpleD" class="hide">
+      <div class="row" style="margin-top:8px"><span class="dim">len prvých</span><select id="seSimpleN"></select><span class="dim">staníc zo zoznamu</span></div>
+    </div>
+    <div class="dim" style="margin-top:6px;font-size:13px" data-h="seSimpleH"><b>Klik</b> = ďalšia stanica (dokola len prvých N z Moje stanice – poradie
+      zmeníš v Upraviť poradie), <b>otáčanie</b> = hlasitosť. Menu (podržať) je kratšie: povedz čas, stop, vypnúť, uspať o 30 / 60 min.</div>
+  </div>
+  <div class="card">
+    <label class="sw"><input type="checkbox" id="seMinOn"> <b>🔉 Minimálna hlasitosť</b></label>
+    <div id="seMinOnD" class="hide">
+      <div class="row" style="margin-top:8px"><span class="dim">gombíkom nie tichšie ako</span><select id="seMinVol"></select></div>
+      <div class="row" style="margin-top:8px"><label><input type="checkbox" id="seKnobOff"> ďalším otočením doľava sa dá rádio vypnúť</label></div>
+    </div>
+    <div class="dim" style="margin-top:6px;font-size:13px" data-h="seMinH">Aby rádio omylom nestíchlo úplne. Keď vypnutie gombíkom zakážeš,
+      vypne sa len cez menu (podržať gombík) alebo tu na webe.</div>
+  </div>
+  <div class="card">
+    <label class="sw"><input type="checkbox" id="seCal"> <b>📅 Rodinný kalendár</b></label>
+    <div id="seCalD" class="hide">
+      <div class="row" style="margin-top:8px">
+        <input type="url" id="seCalUrl" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics">
+        <button class="pri" id="seCalSave">Uložiť</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label><input type="checkbox" id="seCalEve"> deň vopred o 18:00</label>
+        <span class="dim">v deň udalosti</span>
+        <select id="seCalBefore"><option value="0">nie</option><option value="15">15 min pred</option><option value="30">30 min pred</option>
+          <option value="60">hodinu pred</option><option value="120">2 hodiny pred</option><option value="180">3 hodiny pred</option></select>
+      </div>
+      <div class="row" style="margin-top:8px"><span class="dim">celodenné (narodeniny) v deň o</span><input type="time" id="seCalDay"></div>
+      <div id="seCalSt" style="margin-top:8px;font-size:14px"></div>
+      <ul id="seCalList" style="margin-top:4px"></ul>
+      <div class="row" style="margin-top:6px"><button class="sm" id="seCalRef">🔄 Načítať teraz</button></div>
+      <div class="dim" style="margin-top:8px;font-size:13px" data-h="seCalH">Rodina zapisuje lekára, narodeniny a návštevy do spoločného kalendára
+        a rádio ich pripomenie (gong + hlas + displej, klik = zavrieť). <b>Google Kalendár:</b> na počítači otvor calendar.google.com →
+        pri kalendári ⋮ → <i>Nastavenia a zdieľanie</i> → dole <i>Tajná adresa vo formáte iCal</i> → skopíruj ju sem.
+        Funguje aj iný kalendár s adresou .ics (iCloud, Outlook). Adresu nikomu nedávaj – kto ju má, vidí kalendár.
+        Rádio kalendár načíta každých 30 minút. V nočnom režime len svieti na displeji.</div>
+    </div>
+  </div>
+  <div class="card">
+    <label class="sw"><input type="checkbox" id="seNl"> <b>🌙 Nočné svetlo</b></label>
+    <div id="seNlD" class="hide">
+      <div class="row" style="margin-top:8px">
+        <span class="dim">farba</span><select id="seNlColor"><option value="0">jantárová</option><option value="1">červená</option><option value="2">teplá biela</option></select>
+        <span class="dim">jas</span><select id="seNlBri"><option value="3">3 %</option><option value="5">5 %</option><option value="8">8 %</option>
+          <option value="12">12 %</option><option value="20">20 %</option><option value="30">30 %</option><option value="50">50 %</option></select>
+        <button class="sm" id="seNlTry">👁 Ukázať 20 s</button>
+      </div>
+    </div>
+    <div class="dim" style="margin-top:6px;font-size:13px" data-h="seNlH">V nočnom režime (Moje stanice → Displej) svieti celý displej slabým
+      teplým svetlom s veľkými hodinami – v tme ukáže cestu, ale neoslní. Dotyk gombíka rozsvieti displej naplno.</div>
+  </div>
 </section>
 
 <section id="pSt" class="hide">
@@ -872,7 +986,7 @@ $('schAdd').onclick=()=>{const once=$('schOnce').value;
   act('/api/sched/add',{i:$('schSt').value,once,date:$('schDate').value,time:$('schTime').value,days:schMask(),on:$('schOn').checked?1:0},T('Plán pridaný'));};
 
 let curTab='tMine';
-function tab(t){curTab=t;[['tN','pN'],['tMine','pMine'],['tCat','pCat'],['tW','pW'],['tA','pA'],['tV','pV'],['tSt','pSt'],['tS','pS'],['tH','pH']].forEach(([b,p])=>{
+function tab(t){curTab=t;[['tN','pN'],['tMine','pMine'],['tCat','pCat'],['tW','pW'],['tA','pA'],['tV','pV'],['tSt','pSt'],['tSe','pSe'],['tS','pS'],['tH','pH']].forEach(([b,p])=>{
   $(b).className=b===t?'on':'';$(p).className=b===t?'':'hide';});}
 $('tMine').onclick=()=>tab('tMine');
 $('tCat').onclick=()=>{tab('tCat');if(!lastQuery)search(true);ceLoad();};
@@ -882,6 +996,7 @@ $('tV').onclick=()=>{tab('tV');skyRefresh();};
 $('tS').onclick=()=>{tab('tS');otaRefresh();};
 $('tH').onclick=()=>tab('tH');
 $('tSt').onclick=()=>{tab('tSt');statRefresh();};
+$('tSe').onclick=()=>{tab('tSe');seRefresh();remRefresh();};
 $('tN').onclick=()=>{tab('tN');annRefresh();remRefresh();};
 
 // ---------- Oznam z webu (v11.7) ----------
@@ -1301,7 +1416,7 @@ function renderRem(){
   if(!R)return;
   const L=R.list||[];
   $('rCnt').textContent=L.length?'('+L.length+')':'';
-  $('rList').innerHTML=L.length?L.map(it=>`<li><div class="nm"><b>${esc(whenTxt(it))} – ${esc(it.text)}</b>
+  $('rList').innerHTML=L.length?L.map(it=>`<li><div class="nm"><b>${it.med?'💊 ':''}${esc(whenTxt(it))} – ${esc(it.text)}</b>
     <small>${it.once?T('jednorazovo'):T('opakovane')}${!it.once&&it.next?' · '+T('najbližšie {0}',(+it.next.slice(8,10))+'. '+(+it.next.slice(5,7))+'. '+it.next.slice(11,16)):''}</small></div>
     <button class="sm" data-id="${it.id}">🗑</button></li>`).join(''):'<li class="dim">'+T('Zatiaľ žiadna pripomienka.')+'</li>';
   const a=R.active;$('rAct').classList.toggle('hide',!a);
@@ -1312,8 +1427,8 @@ function renderRem(){
   if(!$('rDate').value)$('rDate').value=ymd(new Date());
   if(!$('rTime').value){const d=new Date(Date.now()+3600e3);$('rTime').value=String(d.getHours()).padStart(2,'0')+':00';}
 }
-async function remRefresh(){try{R=await api('/api/rem',null,'GET');renderRem();}catch(e){}}
-async function remAct(path,p,msg){try{R=await api(path,p);renderRem();if(msg)toast(msg);return true;}catch(e){toast(e.message||T('Chyba'),true);return false;}}
+async function remRefresh(){try{R=await api('/api/rem',null,'GET');renderRem();seRenderMeds();}catch(e){}}
+async function remAct(path,p,msg){try{R=await api(path,p);renderRem();seRenderMeds();if(msg)toast(msg);return true;}catch(e){toast(e.message||T('Chyba'),true);return false;}}
 $('rOnce').onchange=e=>{const o=e.target.value==='1';$('rDate').classList.toggle('hide',!o);$('rDays').classList.toggle('hide',o);};
 $('rList').onclick=e=>{const b=e.target.closest('button');if(b)remAct('/api/rem/del',{id:b.dataset.id},T('Pripomienka zmazaná'));};
 $('rAdd').onclick=async()=>{const once=$('rOnce').value,text=$('rText').value.trim();
@@ -1368,6 +1483,94 @@ function renderStats(){
 async function statRefresh(){try{ST=await api('/api/stats',null,'GET');renderStats();}catch(e){}}
 $('stReset').onclick=async()=>{if(!confirm(T('Vynulovať všetky štatistiky počúvania? Nedá sa to vrátiť.')))return;
   try{ST=await api('/api/stats/reset',{});renderStats();toast(T('Štatistiky vynulované'));}catch(e){toast(e.message||T('Chyba'),true);}};
+// ---------- Režim pre seniorov (v11.14) ----------
+Object.assign(D,{"👵 Senior":["👵 Senior","👵 Senior"],"👵 Režim pre seniorov":["👵 Režim pro seniory","👵 Senior mode"],
+"💊 Lieky":["💊 Léky","💊 Medicine"],"🗣️ Hovoriace hodiny":["🗣️ Mluvící hodiny","🗣️ Talking clock"],
+"🔠 Veľké písmo a kontrast":["🔠 Velké písmo a kontrast","🔠 Large text and contrast"],"🎛️ Jednoduchý režim":["🎛️ Jednoduchý režim","🎛️ Simple mode"],
+"🔉 Minimálna hlasitosť":["🔉 Minimální hlasitost","🔉 Minimum volume"],"📅 Rodinný kalendár":["📅 Rodinný kalendář","📅 Family calendar"],
+"🌙 Nočné svetlo":["🌙 Noční světlo","🌙 Night light"],"@Ktoré lieky… (napr. Ranné lieky – 1 tableta)":["Které léky… (např. Ranní léky – 1 tableta)","Which medicine… (e.g. Morning pills – 1 tablet)"],
+"💊 Pridať liek":["💊 Přidat lék","💊 Add medicine"],"Záznam":["Záznam","Log"],"✔ vzal(a) si · ✖ nepotvrdené":["✔ vzal(a) si · ✖ nepotvrzeno","✔ taken · ✖ not confirmed"],
+"🗑 Vymazať záznam":["🗑 Smazat záznam","🗑 Clear log"],"povedať aj dátum, počasie a meniny":["říct i datum, počasí a svátek","also say the date, weather and name day"],
+"každú celú hodinu povedať čas":["každou celou hodinu říct čas","say the time every full hour"],"od":["od","from"],"do":["do","to"],
+"▶ Vyskúšať":["▶ Vyzkoušet","▶ Try it"],"len prvých":["jen prvních","only the first"],"staníc zo zoznamu":["stanic ze seznamu","stations of the list"],
+"gombíkom nie tichšie ako":["knoflíkem ne tišeji než","not quieter than"],"ďalším otočením doľava sa dá rádio vypnúť":["dalším otočením doleva lze rádio vypnout","turning further left turns the radio off"],
+"deň vopred o 18:00":["den předem v 18:00","the day before at 18:00"],"v deň udalosti":["v den události","on the day"],"15 min pred":["15 min před","15 min before"],
+"30 min pred":["30 min před","30 min before"],"hodinu pred":["hodinu před","1 hour before"],"2 hodiny pred":["2 hodiny před","2 hours before"],"3 hodiny pred":["3 hodiny před","3 hours before"],
+"celodenné (narodeniny) v deň o":["celodenní (narozeniny) v den v","all-day (birthdays) on the day at"],"🔄 Načítať teraz":["🔄 Načíst teď","🔄 Load now"],
+"farba":["barva","colour"],"jas":["jas","brightness"],"jantárová":["jantarová","amber"],"červená":["červená","red"],"teplá biela":["teplá bílá","warm white"],
+"👁 Ukázať 20 s":["👁 Ukázat 20 s","👁 Show 20 s"],"Zatiaľ žiadny liek.":["Zatím žádný lék.","No medicine yet."],"Zatiaľ prázdny.":["Zatím prázdný.","Empty so far."],
+"Napíš, ktoré lieky.":["Napiš, které léky.","Type which medicine."],"Liek pridaný":["Lék přidán","Medicine added"],"Liek zmazaný":["Lék smazán","Medicine deleted"],
+"Vymazať záznam o liekoch?":["Smazat záznam o lécích?","Clear the medicine log?"],"Rádio hovorí…":["Rádio mluví…","The radio is speaking…"],
+"✔ {0}":["✔ {0}","✔ {0}"],"vzal(a) si o {0}":["vzal(a) si v {0}","taken at {0}"],"✖ nepotvrdené":["✖ nepotvrzeno","✖ not confirmed"],
+"Načítavam kalendár…":["Načítám kalendář…","Loading the calendar…"],"✔ Načítané {0} ({1} udalostí v kalendári)":["✔ Načteno {0} ({1} událostí v kalendáři)","✔ Loaded {0} ({1} events in the calendar)"],
+"⚠️ Chyba: {0}":["⚠️ Chyba: {0}","⚠️ Error: {0}"],"Zadaj adresu kalendára.":["Zadej adresu kalendáře.","Enter the calendar address."],
+"V najbližších dňoch nič.":["V nejbližších dnech nic.","Nothing in the next days."],"celý deň":["celý den","all day"],"Kalendár uložený":["Kalendář uložen","Calendar saved"]});
+Object.assign(HB,{"seIntro":["Každou funkci zapneš zvlášť – co je vypnuté, rádio dělá jako dosud.\n      Nic z toho neposílá zprávy ven z domu. Nastavení jsou i v záloze nastavení.","Turn each feature on separately – whatever is off works as before.\n      Nothing here sends messages outside the home. The settings are included in the backup."],
+"sePillsH":["V nastavený čas zazní gong, rádio řekne „Čas na léky: …“ a na displeji je velkým písmem <b>LÉKY</b>. <b>Klik</b> na knoflík = „Vzal jsem si“ – zapíše se čas. Nepotvrzené se zopakuje jako ostatní připomínky (záložka Oznámení), a pokud ani pak nikdo nepotvrdí, v záznamu je ✖. Léky se ukazují i mezi připomínkami se značkou 💊.",
+"At the set time the chime plays, the radio says “Time for your medicine: …” and the display shows <b>MEDICINE</b> in large letters. A <b>click</b> on the knob = “Taken” – the time is logged. If not confirmed it repeats like other reminders (Message tab), and if still nobody confirms, the log shows ✖. Medicine also appears among the reminders marked 💊."],
+"seTalkH":["<b>Dvojklik</b> na knoflík (na obrazovce Právě hraje, i na zhasnutém nebo nočním displeji) nahlas řekne čas, např. „Je 10 hodin 25 minut. Dnes je sobota 5. prosince. Venku 3 stupně, zataženo.“ I v menu (podržet knoflík) → <i>Řekni čas</i>. Počasí je pak na displeji jen po nečinnosti. Každou hodinu mluví jen mimo noční režim.",
+"A <b>double-click</b> on the knob (on the Now playing screen, also on a dark or night display) says the time aloud, e.g. “It is 10:25. Today is Saturday, December 5. Outside 3 degrees, overcast.” Also in the menu (hold the knob) → <i>Say the time</i>. The weather screen then only appears after idle time. The hourly time is only spoken outside night mode."],
+"seBigH":["Obrazovka Právě hraje: velké hodiny, datum a teplota, název stanice velkým žlutým písmem, stav a silný pruh hlasitosti. Bez názvu skladby a drobností.","Now playing screen: large clock, date and temperature, station name in large yellow letters, state and a thick volume bar. No song title or small details."],
+"seSimpleH":["<b>Klik</b> = další stanice (dokola jen prvních N z Moje stanice – pořadí změníš v Upravit pořadí), <b>otáčení</b> = hlasitost. Menu (podržet) je kratší: řekni čas, stop, vypnout, uspat za 30 / 60 min.","<b>Click</b> = next station (cycling through the first N of My stations – change the order in Edit order), <b>turning</b> = volume. The menu (hold) is shorter: say the time, stop, turn off, sleep in 30 / 60 min."],
+"seMinH":["Aby rádio omylem neztichlo úplně. Když vypnutí knoflíkem zakážeš, vypne se jen přes menu (podržet knoflík) nebo zde na webu.","So the radio can't go completely silent by mistake. If you disable turning off with the knob, it turns off only via the menu (hold the knob) or here on the web."],
+"seCalH":["Rodina zapisuje lékaře, narozeniny a návštěvy do společného kalendáře a rádio je připomene (gong + hlas + displej, klik = zavřít). <b>Google Kalendář:</b> na počítači otevři calendar.google.com → u kalendáře ⋮ → <i>Nastavení a sdílení</i> → dole <i>Tajná adresa ve formátu iCal</i> → zkopíruj ji sem. Funguje i jiný kalendář s adresou .ics (iCloud, Outlook). Adresu nikomu nedávej – kdo ji má, vidí kalendář. Rádio kalendář načte každých 30 minut. V nočním režimu jen svítí na displeji.",
+"The family writes doctor visits, birthdays and visits into a shared calendar and the radio reminds of them (chime + voice + display, click = close). <b>Google Calendar:</b> on a computer open calendar.google.com → next to the calendar ⋮ → <i>Settings and sharing</i> → at the bottom <i>Secret address in iCal format</i> → copy it here. Other calendars with an .ics address work too (iCloud, Outlook). Don't share the address – whoever has it can see the calendar. The radio loads the calendar every 30 minutes. In night mode it only lights up on the display."],
+"seNlH":["V nočním režimu (Moje stanice → Displej) svítí celý displej slabým teplým světlem s velkými hodinami – ve tmě ukáže cestu, ale neoslní. Dotyk knoflíku rozsvítí displej naplno.","In night mode (My stations → Display) the whole display glows with a faint warm light and a large clock – it lights the way in the dark without dazzling. Touching the knob turns the display fully on."]});
+Object.assign(HB,{"mSen":["<b>👵 Režim pro seniory</b>\n<p>Záložka <i>Senior</i>: každou funkci zapneš zvlášť, vypnuté funguje jako dosud.</p>\n<ul class=\"mu\">\n<li><b>Léky:</b> připomínka „Čas na léky“, na displeji LÉKY; <b>klik</b> = vzal jsem si (zapíše se do záznamu).</li>\n<li><b>Mluvící hodiny:</b> <b>dvojklik</b> řekne čas, datum, počasí a svátek (i v noci na zhasnutém displeji); volitelně každou hodinu.</li>\n<li><b>Velké písmo:</b> obrazovka Právě hraje s velkými hodinami a stanicí. <b>Jednoduchý režim:</b> klik = další stanice.</li>\n<li><b>Minimální hlasitost:</b> knoflíkem nelze ztlumit úplně. <b>Noční světlo:</b> v noci slabé teplé světlo s hodinami.</li>\n<li><b>Rodinný kalendář:</b> tajná adresa iCal (Google Kalendář) – lékař, narozeniny den předem a v den události.</li>\n</ul>",
+"<b>👵 Senior mode</b>\n<p>The <i>Senior</i> tab: turn each feature on separately, whatever is off works as before.</p>\n<ul class=\"mu\">\n<li><b>Medicine:</b> a “Time for your medicine” reminder, MEDICINE on the display; <b>click</b> = taken (logged).</li>\n<li><b>Talking clock:</b> a <b>double-click</b> says the time, date, weather and name day (also at night on a dark display); optionally every hour.</li>\n<li><b>Large text:</b> Now playing with a large clock and station. <b>Simple mode:</b> click = next station.</li>\n<li><b>Minimum volume:</b> the knob can't make it completely silent. <b>Night light:</b> a faint warm light with a clock at night.</li>\n<li><b>Family calendar:</b> secret iCal address (Google Calendar) – doctor, birthdays the day before and on the day.</li>\n</ul>"]});
+let SE=null,seLang='',seUrlDirty=false;
+const SE_BOOL=[['sePills','pills'],['seTalk','talk'],['seTalkW','talkW'],['seHourly','hourly'],['seBig','big'],['seSimple','simple'],
+  ['seMinOn','minVolOn'],['seKnobOff','knobOff'],['seCal','cal'],['seCalEve','calEve'],['seNl','nl']];
+function seFill(id,from,to,suf){const e=$(id);if(e.options.length)return;for(let i=from;i<=to;i++){const o=document.createElement('option');o.value=i;o.textContent=i+(suf||'');e.add(o);}}
+function seRenderMeds(){
+  if(!R)return;
+  const L=(R.list||[]).filter(x=>x.med);
+  $('seMedList').innerHTML=L.length?L.map(it=>`<li><div class="nm"><b>💊 ${esc(whenTxt(it))} – ${esc(it.text)}</b></div>
+    <button class="sm" data-id="${it.id}">🗑</button></li>`).join(''):'<li class="dim">'+T('Zatiaľ žiadny liek.')+'</li>';
+}
+function seRender(){
+  if(!SE)return;const s=SE.set;
+  seFill('seHFrom',0,23,':00');seFill('seHTo',0,23,':00');seFill('seSimpleN',1,10);seFill('seMinVol',1,10);
+  SE_BOOL.forEach(([id,k])=>{if(document.activeElement!==$(id))$(id).checked=!!s[k];});
+  [['sePillsD','pills'],['seTalkD','talk'],['seSimpleD','simple'],['seMinOnD','minVolOn'],['seCalD','cal'],['seNlD','nl']].forEach(([id,k])=>$(id).classList.toggle('hide',!s[k]));
+  selVal($('seHFrom'),s.hFrom);selVal($('seHTo'),s.hTo);selVal($('seSimpleN'),s.simpleN);selVal($('seMinVol'),s.minVol);
+  selVal($('seNlColor'),s.nlColor);selVal($('seNlBri'),s.nlBri);selVal($('seCalBefore'),s.calBefore);
+  if(document.activeElement!==$('seCalDay'))$('seCalDay').value=hhmm(s.calDay).padStart(5,'0');
+  if(document.activeElement!==$('seCalUrl')&&!seUrlDirty)$('seCalUrl').value=s.calUrl||'';
+  if(seLang!==LANG){seLang=LANG;const old=seMask()||127;
+    $('seMedDays').innerHTML=DAYS().map((n,i)=>`<label><input type="checkbox" data-d="${1<<i}"${old&(1<<i)?' checked':''}> ${n}</label>`).join('');}
+  if(!$('seMedTime').value)$('seMedTime').value='08:00';
+  const M=SE.meds||[];
+  $('seMedLog').innerHTML=M.length?M.slice(0,20).map(m=>`<li><div class="nm"><b>${m.ack?'✔':'✖'} ${dmy(m.at)} ${hm(m.at)} – ${esc(m.text)}</b>
+    <small>${m.ack?T('vzal(a) si o {0}',hm(m.ack)):T('✖ nepotvrdené')}</small></div></li>`).join(''):'<li class="dim">'+T('Zatiaľ prázdny.')+'</li>';
+  const c=SE.calInfo||{};let st='';
+  if(c.busy)st='🔄 '+T('Načítavam kalendár…');
+  else if(c.err)st='<span class="warn">'+T('⚠️ Chyba: {0}',esc(c.err))+'</span>';
+  else if(c.ok)st='<span style="color:var(--ok)">'+T('✔ Načítané {0} ({1} udalostí v kalendári)',dmy(c.ok)+' '+hm(c.ok),c.total)+'</span>';
+  $('seCalSt').innerHTML=s.calUrl?st:'';
+  const E=c.ev||[];
+  $('seCalList').innerHTML=c.ok?(E.length?E.map(e=>`<li><div class="nm"><b>${dmy(e.at)} ${e.all?T('celý deň'):hm(e.at)} – ${esc(e.t)}</b></div></li>`).join(''):'<li class="dim">'+T('V najbližších dňoch nič.')+'</li>'):'';
+}
+function seMask(){let m=0;document.querySelectorAll('#seMedDays input').forEach(c=>{if(c.checked)m|=+c.dataset.d;});return m;}
+async function seRefresh(){try{SE=await api('/api/senior',null,'GET');seRender();}catch(e){}}
+async function seSet(p,msg){try{SE=await api('/api/senior/set',p);seRender();toast(msg||T('Uložené'));}catch(e){toast(e.message||T('Chyba'),true);seRefresh();}}
+SE_BOOL.forEach(([id,k])=>$(id).onchange=e=>seSet({[k]:e.target.checked?1:0}));
+[['seHFrom','hFrom'],['seHTo','hTo'],['seSimpleN','simpleN'],['seMinVol','minVol'],['seNlColor','nlColor'],['seNlBri','nlBri'],['seCalBefore','calBefore']]
+  .forEach(([id,k])=>$(id).onchange=e=>seSet({[k]:e.target.value}));
+$('seCalDay').onchange=e=>{const [h,m]=e.target.value.split(':').map(Number);if(!isNaN(h))seSet({calDay:h*60+(m||0)});};
+$('seCalUrl').oninput=()=>{seUrlDirty=true;};
+$('seCalSave').onclick=async()=>{const u=$('seCalUrl').value.trim();if(!u&&SE&&SE.set.cal)return toast(T('Zadaj adresu kalendára.'),true);
+  seUrlDirty=false;await seSet({calUrl:u},T('Kalendár uložený'));setTimeout(seRefresh,4000);};
+$('seCalRef').onclick=async()=>{try{SE=await api('/api/senior/cal/refresh',{});seRender();setTimeout(seRefresh,4000);}catch(e){}};
+$('seSay').onclick=async()=>{try{SE=await api('/api/senior/say',{});toast('🔊 '+T('Rádio hovorí…'));}catch(e){toast(e.message||T('Chyba'),true);}};
+$('seNlTry').onclick=()=>api('/api/display/show',{w:9}).then(()=>toast('🌙')).catch(()=>{});
+$('seMedClear').onclick=async()=>{if(!confirm(T('Vymazať záznam o liekoch?')))return;try{SE=await api('/api/senior/meds/clear',{});seRender();}catch(e){}};
+$('seMedList').onclick=e=>{const b=e.target.closest('button');if(b)remAct('/api/rem/del',{id:b.dataset.id},T('Liek zmazaný'));};
+$('seMedAdd').onclick=async()=>{const text=$('seMedText').value.trim();
+  if(!text)return toast(T('Napíš, ktoré lieky.'),true);
+  if(!seMask())return toast(T('Vyber aspoň jeden deň.'),true);
+  if(await remAct('/api/rem/add',{text,once:0,time:$('seMedTime').value,days:seMask(),med:1},T('Liek pridaný')))$('seMedText').value='';};
+$('seMedText').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('seMedAdd').click();}};
 // ---------- Katalóg na rádiu: žánre a krajiny v menu (v11.13) ----------
 Object.assign(D,{"🌍 Katalóg na rádiu":["🌍 Katalog na rádiu","🌍 Catalogue on the radio"],"Žánre":["Žánry","Genres"],"Krajiny":["Země","Countries"],
 "@žáner po anglicky (napr. salsa)":["žánr anglicky (např. salsa)","genre (e.g. salsa)"],"+ Pridať žáner":["+ Přidat žánr","+ Add genre"],
@@ -1451,15 +1654,16 @@ function applyLang(){
   $('lang').value=LANG;$('lang2').value=LANG;
 }
 async function setLang(p){try{S=await api('/api/lang',p);if(S.lang)LANG=S.lang;applyLang();render();
-  airRefresh();skyRefresh();otaRefresh();annRefresh();remRefresh();renderStats();if(CE)ceLoad();toast(T('Jazyk a kalendár uložené'));}catch(e){toast(e.message||T('Chyba'),true);}}
+  airRefresh();skyRefresh();otaRefresh();annRefresh();remRefresh();renderStats();seRender();if(CE)ceLoad();toast(T('Jazyk a kalendár uložené'));}catch(e){toast(e.message||T('Chyba'),true);}}
 $('lang').onchange=e=>setLang({lang:e.target.value});
 $('lang2').onchange=e=>setLang({lang:e.target.value});
 $('cal').onchange=e=>setLang({cal:e.target.value});
 $('calV').onchange=e=>setLang({cal:e.target.value});
 async function refresh(){if(otaBusy)return;try{S=await api('/api/state',null,'GET');
-  if(S.lang&&S.lang!==LANG){LANG=S.lang;applyLang();renderAir();renderSky();renderOta();renderRem();renderStats();if(CE)ceLoad();}render();}catch(e){}}
+  if(S.lang&&S.lang!==LANG){LANG=S.lang;applyLang();renderAir();renderSky();renderOta();renderRem();renderStats();seRender();if(CE)ceLoad();}render();}catch(e){}}
 if(/^#(oznam|ozn|msg|pripom)/i.test(location.hash)){tab('tN');annRefresh();remRefresh();}
 if(/^#(stat|stats)/i.test(location.hash)){tab('tSt');statRefresh();}
-refresh();setInterval(()=>{refresh();if(otaBusy)return;if(curTab==='tA')airRefresh();if(curTab==='tV')skyRefresh();if(curTab==='tS')otaRefresh();if(curTab==='tN'&&!nPoll)annRefresh();if(curTab==='tN')remRefresh();if(curTab==='tSt')statRefresh();},5000);
+if(/^#(senior|lieky)/i.test(location.hash)){tab('tSe');seRefresh();remRefresh();}
+refresh();setInterval(()=>{refresh();if(otaBusy)return;if(curTab==='tA')airRefresh();if(curTab==='tV')skyRefresh();if(curTab==='tS')otaRefresh();if(curTab==='tN'&&!nPoll)annRefresh();if(curTab==='tN')remRefresh();if(curTab==='tSt')statRefresh();if(curTab==='tSe'){seRefresh();remRefresh();}},5000);
 </script>
 </body></html>)HTML";
