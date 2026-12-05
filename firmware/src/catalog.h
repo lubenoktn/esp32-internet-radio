@@ -28,6 +28,7 @@ namespace Catalog {
   // Stiahne stanice pre položku na pozadí; stav cez state()
   void request(bool country, int i);
   State state();
+  String lastError();                      // prečo sa nepodarilo (napr. "HTTP 503; connection refused")
   int  results();
   const Result& result(int i);             // platí, kým nezačne ďalšie sťahovanie
 

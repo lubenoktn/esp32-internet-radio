@@ -345,6 +345,7 @@ textarea{width:100%;font:inherit;color:var(--text);background:#262626;border:1px
       <select id="ceCSel" style="max-width:240px"></select>
       <button class="sm" id="ceCAdd">+ Pridať krajinu</button>
     </div>
+    <div class="dim hide" id="ceErr" style="font-size:13px;margin-top:6px"></div>
     <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="sm" id="ceReset">Predvolené žánre a krajiny</button></div>
   </div>
 </section>
@@ -1372,7 +1373,7 @@ Object.assign(D,{"🌍 Katalóg na rádiu":["🌍 Katalog na rádiu","🌍 Catal
 "@žáner po anglicky (napr. salsa)":["žánr anglicky (např. salsa)","genre (e.g. salsa)"],"+ Pridať žáner":["+ Přidat žánr","+ Add genre"],
 "+ Pridať krajinu":["+ Přidat zemi","+ Add country"],"Predvolené žánre a krajiny":["Výchozí žánry a země","Default genres and countries"],
 "Obnoviť predvolené žánre a krajiny?":["Obnovit výchozí žánry a země?","Restore the default genres and countries?"],
-"Už je v zozname":["Už je v seznamu","Already in the list"],"Najviac {0} položiek":["Nejvýše {0} položek","At most {0} items"],
+"Už je v zozname":["Už je v seznamu","Already in the list"],"Posledná chyba na rádiu: {0}":["Poslední chyba na rádiu: {0}","Last error on the radio: {0}"],"Najviac {0} položiek":["Nejvýše {0} položek","At most {0} items"],
 "– vyber krajinu –":["– vyber zemi –","– choose a country –"],"Havaj (USA)":["Havaj (USA)","Hawaii (USA)"],"odobrať":["odebrat","remove"],"posunúť vyššie":["posunout výš","move up"],
 " (skúška z katalógu)":[" (zkouška z katalogu)"," (trying from catalogue)"],"(skúška z katalógu)":["(zkouška z katalogu)","(trying from catalogue)"]});
 Object.assign(HB,{"ceHelp":["Na rádiu: podrž knoflík → menu → <i>Katalog stanic</i> → Žánry / Země.\n      Tady nastavíš, co v těch seznamech bude. ✕ = odebrat, ◀ = posunout výš. Změny se hned uloží do rádia.",
@@ -1388,7 +1389,8 @@ function ceChips(list,id,key){
 function renderCE(){
   if(!CE)return;
   ceChips(CE.g,'ceG','g');ceChips(CE.c,'ceC','c');
-  $('ceGn').textContent='('+CE.g.length+')';$('ceCn').textContent='('+CE.c.length+')';
+  $('ceGn').textContent='('+CE.g.length+')';
+  $('ceErr').classList.toggle('hide',!CE.err);$('ceErr').textContent=CE.err?T('Posledná chyba na rádiu: {0}',CE.err):'';$('ceCn').textContent='('+CE.c.length+')';
   $('ceGList').innerHTML=CE_TAGS.filter(t=>!CE.g.some(x=>x.v===t)).map(t=>`<option value="${esc(t)}">`).join('');
   const have=new Set(CE.c.map(x=>x.v));
   let opts=[['',T('– vyber krajinu –')]];

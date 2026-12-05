@@ -495,7 +495,7 @@ static void menuClick() {
 // ---------- Katalóg staníc (v11.13) ----------
 // Úroveň 0: Žánre / Krajiny, 1: zoznam žánrov alebo krajín, 2: sťahuje sa,
 // 3: najobľúbenejšie stanice, 4: chyba (nič sa nenašlo / nedostupné).
-static const uint32_t CAT_LOAD_MAX_MS = 30000;
+static const uint32_t CAT_LOAD_MAX_MS = 60000;
 static const uint32_t CAT_IDLE_MS = 60000;      // bez dotyku sa vráti na "Práve hrá"
 
 static void catAdd(const String& s) { catStr.push_back(s); }
@@ -510,9 +510,11 @@ static void showCatalog(int level) {
   }
   if (level == 4) {
     bool fail = Catalog::state() == Catalog::FAILED || Catalog::state() == Catalog::LOADING;
+    String why = fail ? Catalog::lastError() : String("");     // dôvod (v11.13.1)
+    if (Catalog::state() == Catalog::LOADING) why = L("server neodpovedá", "server neodpovídá", "no answer");
     UI::showMessage(fail ? L("Katalóg je nedostupný", "Katalog je nedostupný", "Catalogue unavailable")
                          : L("Nič sa nenašlo", "Nic se nenašlo", "Nothing found"),
-                    L("klik = späť", "klik = zpět", "click = back"));
+                    why.length() ? why.c_str() : L("klik = späť", "klik = zpět", "click = back"));
     return;
   }
   catStr.clear();

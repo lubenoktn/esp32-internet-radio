@@ -5,6 +5,7 @@
 #include <WebServer.h>
 #include <LittleFS.h>
 #include <vector>
+#include <esp_heap_caps.h>
 #include "i18n.h"
 #include "text_util.h"
 
@@ -109,6 +110,7 @@ namespace {
   String reqValue;
   std::vector<Catalog::Result> res;
   Catalog::Result empty;
+  String lastErr;                          // posledná chyba sťahovania (displej, web, Serial)
 
   template <size_t N>
   const Name* find(const Name (&t)[N], const String& v) {
@@ -151,7 +153,7 @@ namespace {
   }
 
   bool fetch(bool country, const String& value, std::vector<Catalog::Result>& out, bool& netOk) {
-    String q = "/json/stations/search?hidebroken=true&order=votes&reverse=true&limit=80&";
+    String q = "/json/stations/search?hidebroken=true&order=votes&reverse=true&limit=50&";
     if (country) {
       int slash = value.indexOf('/');
       if (slash > 0) q += "countrycode=" + enc(value.substring(0, slash)) + "&state=" + enc(value.substring(slash + 1));
@@ -159,8 +161,12 @@ namespace {
     } else {
       q += "tag=" + enc(value) + "&tagExact=true";
     }
-    static const char* hosts[] = { "de1.api.radio-browser.info", "fi1.api.radio-browser.info",
-                                   "de2.api.radio-browser.info" };
+    // Servery katalógu: najprv HTTPS, ak zlyhá (pamäť, TLS), skúsi obyčajné HTTP (v11.13.1).
+    // all.api = DNS vyberie fungujúci server.
+    static const char* urls[] = {
+      "https://de1.api.radio-browser.info", "https://all.api.radio-browser.info",
+      "https://fi1.api.radio-browser.info", "http://all.api.radio-browser.info",
+      "http://de1.api.radio-browser.info",  "http://de2.api.radio-browser.info" };
     JsonDocument filter;
     filter[0]["name"] = true;
     filter[0]["url_resolved"] = true;
@@ -170,25 +176,44 @@ namespace {
     filter[0]["hls"] = true;
 
     netOk = false;
-    for (const char* host : hosts) {
-      WiFiClientSecure client;
-      client.setInsecure();
+    String errs;
+    uint32_t t0 = millis();
+    for (const char* base : urls) {
+      if (millis() - t0 > 45000) break;          // celé hľadanie najviac ~45 s
+      bool tls = !strncmp(base, "https", 5);
+      WiFiClientSecure sclient;
+      WiFiClient pclient;
+      if (tls) sclient.setInsecure();
       HTTPClient http;
       http.useHTTP10(true);
-      http.setTimeout(10000);
+      http.setConnectTimeout(8000);
+      http.setTimeout(15000);                    // hľadanie podľa žánru trvá serveru aj pár sekúnd
       http.setUserAgent("ESP32-InternetRadio/1.0");
-      if (!http.begin(client, String("https://") + host + q)) continue;
+      http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+      String url = String(base) + q;
+      bool ok = tls ? http.begin(sclient, url) : http.begin(pclient, url);
+      if (!ok) { errs += "begin "; continue; }
+      uint32_t ts = millis();
       int code = http.GET();
+      const char* host = base + (tls ? 8 : 7);
+      Serial.printf("[katalog] %s%s -> %d (%lu ms, RAM %u, max blok %u)\n", tls ? "https://" : "http://", host, code,
+                    (unsigned long)(millis() - ts), (unsigned)ESP.getFreeHeap(),
+                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
       if (code != 200) {
-        Serial.printf("[katalog] %s HTTP %d\n", host, code);
+        errs += String(code < 0 ? "" : "HTTP ") + (code < 0 ? HTTPClient::errorToString(code) : String(code)) + "; ";
         http.end();
         continue;
       }
       JsonDocument doc;
       DeserializationError err = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
       http.end();
-      if (err) { Serial.printf("[katalog] JSON chyba: %s\n", err.c_str()); continue; }
+      if (err) {
+        Serial.printf("[katalog] JSON chyba: %s\n", err.c_str());
+        errs += String("JSON ") + err.c_str() + "; ";
+        continue;
+      }
       netOk = true;
+      errs = "";
 
       std::vector<Catalog::Result> later;       // nečitateľné názvy (napr. arabské) – len ak je málo iných
       for (JsonObjectConst s : doc.as<JsonArrayConst>()) {
@@ -215,8 +240,11 @@ namespace {
         if ((int)out.size() >= 10) break;
         out.push_back(r);
       }
+      lastErr = "";
       return true;
     }
+    lastErr = errs.length() ? errs : String("?");
+    Serial.printf("[katalog] nedostupny: %s\n", lastErr.c_str());
     return false;
   }
 
@@ -233,6 +261,7 @@ namespace {
         std::vector<Catalog::Result> out;
         bool netOk = false;
         if (WiFi.status() == WL_CONNECTED) fetch(country, value, out, netOk);
+        else lastErr = "WiFi";
         Serial.printf("[katalog] %s: %d stanic\n", value.c_str(), (int)out.size());
 
         xSemaphoreTake(mtx, portMAX_DELAY);
@@ -291,6 +320,7 @@ namespace {
       JsonArray a = o[k ? "c" : "g"];
       for (int i = 0; i < (int)a.size(); i++) a[i]["l"] = Catalog::label(k == 1, i);
     }
+    if (lastErr.length()) o["err"] = lastErr;   // posledná chyba (v11.13.1)
     String out;
     serializeJson(doc, out);
     srv->send(200, "application/json; charset=utf-8", out);
@@ -347,6 +377,8 @@ void request(bool country, int i) {
 }
 
 State state() { return st; }
+
+String lastError() { return lastErr; }
 
 int results() { return st == DONE ? (int)res.size() : 0; }
 
