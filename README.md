@@ -84,8 +84,11 @@ Vypnutie: hlasitosť na 0 a ešte raz doľava. Zapnutie: otoč doprava. Podržan
 
 3D tlačená krabička v retro štýle. Model je parametrický v OpenSCADe, takže rozmery sa dajú prispôsobiť vlastným dielom.
 
-- **v2 (odporúčaná)** – 122 × 84 × 72 mm, navrhnutá podľa skutočných dielov (ESP32-S3 N16R8 s naletovanými kolíkmi, reproduktor Ø40 mm sa zacvakne, vetranie, miesto pre senzor AHT20). Súbory a návod: [`enclosure/v2/`](enclosure/v2).
+- **v3 (odporúčaná)** – 122 × 84 × 58 mm. ESP32 leží naprieč, USB-C vychádza z pravého boku, takže krabička je o 14 mm plytšia ako v2. Súbory a návod: [`enclosure/v3/`](enclosure/v3).
+- **v2** – 122 × 84 × 72 mm, navrhnutá podľa skutočných dielov (ESP32-S3 N16R8 s naletovanými kolíkmi, reproduktor Ø40 mm sa zacvakne, vetranie, miesto pre senzor AHT20), USB-C zozadu: [`enclosure/v2/`](enclosure/v2).
 - **v1** – pôvodná, 150 × 90 × 80 mm: [`enclosure/`](enclosure).
+
+![Krabička v3](docs/img/model-v3-nahlad.png)
 
 | v2 | v1 |
 |---|---|
@@ -101,6 +104,7 @@ firmware/     PlatformIO projekt (Arduino, ESP32-S3)
   tools/             skripty na generovanie písma a menného kalendára
 enclosure/    krabička v1: OpenSCAD model a STL súbory
   v2/          krabička v2 (menšia, podľa skutočných dielov)
+  v3/          krabička v3 (ESP32 naprieč, USB-C z boku, najplytšia)
 docs/         obrázky, návod na použitie a článok o projekte
 ```
 
