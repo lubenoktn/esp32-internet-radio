@@ -44,7 +44,7 @@ namespace {
   int lastSel = -1, lastPlay = -1;
   int lastRssi = 1, lastConn = -1;
 
-  enum class View { Other, List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert, Announce, Qr };
+  enum class View { Other, List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert, Announce, Qr, NightLight };
   View view = View::Other;
   String lastClock, lastDate;   // naposledy nakreslené
   String knownClock = "--:--", knownDate;
@@ -84,6 +84,13 @@ namespace {
   String        sWeekday, sDate;             // už prevedené pre displej
 
   String fit(const char* s, int maxChars);
+
+  // Režim pre seniorov (v11.14): veľké písmo na „Práve hrá“, nočné svetlo
+  bool     bigMode = false;
+  uint16_t nlColor = 0;                 // 0 = nočné svetlo vypnuté
+  String   bigClockShown, bigDateShown;
+  void bigClock();
+  void bigDate();
 
   void drawAircraftInfo() {
     AircraftScreen::drawList(tft, W, HEADER_H, aData, airSel, airFirst, C_BG);
@@ -128,6 +135,7 @@ namespace {
   void drawDate(const String& date);
 
   void paintClock() {
+    if (view == View::Playing && bigMode) { bigClock(); bigDate(); return; }
     if (view == View::Other || view == View::Saver || view == View::Night) return;
     if (lastClock != knownClock) { lastClock = knownClock; drawClock(lastClock); }
     if (view == View::Playing && lastDate != knownDate) { lastDate = knownDate; drawDate(lastDate); }
@@ -145,7 +153,7 @@ namespace {
 
   // Ľavý horný riadok "Práve hrá": číslo stanice / meniny / sviatok (strieda sa)
   void drawInfoLine(bool force) {
-    if (view != View::Playing) return;
+    if (view != View::Playing || bigMode) return;
     int y, m, d;
     String txt;
     uint16_t col = C_DIM;
@@ -219,8 +227,12 @@ namespace {
   bool powerOff = false;        // rádio vypnuté (v11.1)
   uint8_t shownVol = 0;
 
+  void bigVolume(uint8_t vol);
+  void bigState(bool playing);
+
   void drawVolume(uint8_t vol) {
     shownVol = vol;
+    if (bigMode && view == View::Playing) { bigVolume(vol); return; }
     int x = 10, y = H - 34, w = W - 20, h = 14;
     tft.fillRect(0, y - 16, W, 34, C_BG);
     if (powerOff) {                       // vypnuté: namiesto hlasitosti nápoveda
@@ -270,6 +282,7 @@ namespace {
 
   // Názov skladby: veľkým písmom (2 riadky), ak sa zmestí, inak malým (4 riadky)
   void drawTitle(const char* title) {
+    if (bigMode) return;                  // veľké písmo: bez názvu skladby
     const int y = HEADER_H + 88, h = 64;
     tft.fillRect(0, y, W, h, C_BG);
     String t = toLcd(title);
@@ -291,6 +304,7 @@ namespace {
   }
 
   void drawState(bool playing) {
+    if (bigMode && view == View::Playing) { bigState(playing); return; }
     int y = HEADER_H + 64;
     tft.fillRect(0, y, W, 18, C_BG);
     tft.setTextSize(1);
@@ -307,6 +321,105 @@ namespace {
       tft.setCursor(W - 10 - (int)address.length() * 6, y + 4);
       tft.print(address);
     }
+  }
+
+  // ---------- Veľké písmo a kontrast (v11.14) ----------
+  const uint16_t B_YEL = 0xFFE0;          // žltá na čiernej – najlepšie čitateľná
+  const int B_CLOCK_Y = 4, B_DATE_Y = 62, B_ST_Y = 96, B_STATE_Y = 158, B_VOL_Y = 192;
+
+  void bigClock() {
+    if (bigClockShown == knownClock) return;
+    bigClockShown = knownClock;
+    tft.fillRect(0, B_CLOCK_Y, W, 50, C_BG);
+    Gfx::printCentered(tft, W / 2, B_CLOCK_Y + 2, 6, C_TEXT, knownClock.c_str());
+  }
+
+  void bigDate() {
+    String key = knownDate + (wData.valid ? String((int)lroundf(wData.temp)) : String("-"));
+    if (bigDateShown == key) return;
+    bigDateShown = key;
+    tft.fillRect(0, B_DATE_Y - 2, W, 22, C_BG);
+    String d = toLcd(knownDate.c_str());     // „Sobota 5.12.2026“ -> bez roka
+    int dot = d.lastIndexOf('.');
+    if (dot > 0 && dot >= (int)d.length() - 5) d = d.substring(0, dot + 1);
+    int maxCh = wData.valid ? 12 : 19;
+    if ((int)d.length() > maxCh) {           // dlhý deň: skratka
+      int sp = d.indexOf(' ');
+      if (sp > 2) d = d.substring(0, 2) + d.substring(sp);
+    }
+    Gfx::printAt(tft, 8, B_DATE_Y, 2, 0xC618, d.c_str());
+    if (wData.valid) {
+      int t = (int)lroundf(wData.temp);
+      int tw = WeatherScreen::printTemp(tft, 0, B_DATE_Y, 2, t, B_YEL, false);
+      WeatherScreen::printTemp(tft, W - 8 - tw, B_DATE_Y, 2, t, B_YEL);
+    }
+  }
+
+  void bigState(bool playing) {
+    tft.fillRect(0, B_STATE_Y - 2, W, 22, C_BG);
+    const char* t;
+    uint16_t c;
+    if (powerOff)     { t = L("VYPNUTÉ", "VYPNUTO", "OFF");        c = C_ACCENT; }
+    else if (playing) { t = L("HRÁ", "HRAJE", "PLAYING");         c = C_OK; }
+    else              { t = L("ZASTAVENÉ", "ZASTAVENO", "STOPPED"); c = 0xC618; }
+    Gfx::printAt(tft, 8, B_STATE_Y, 2, c, LcdFont::tr(t));
+    if (sleepMin >= 0) {
+      char b[12];
+      snprintf(b, sizeof(b), "Zz %d'", sleepMin);
+      Gfx::printRight(tft, W - 8, B_STATE_Y, 2, C_ACCENT, b);
+    }
+  }
+
+  void bigVolume(uint8_t vol) {
+    tft.fillRect(0, B_VOL_Y - 4, W, H - B_VOL_Y + 4, C_BG);
+    if (powerOff) {
+      Gfx::printCentered(tft, W / 2, B_VOL_Y + 6, 2, C_ACCENT,
+                         LcdFont::tr(L("otoč doprava", "otoč doprava", "turn right")));
+      return;
+    }
+    char b[4];
+    snprintf(b, sizeof(b), "%u", vol);
+    Gfx::printAt(tft, 8, B_VOL_Y + 4, 3, C_TEXT, b);
+    int x = 58, w = W - x - 8, h = 34;
+    tft.drawRect(x, B_VOL_Y, w, h, C_TEXT);
+    tft.drawRect(x + 1, B_VOL_Y + 1, w - 2, h - 2, C_TEXT);
+    int fill = (w - 8) * vol / VOLUME_MAX;
+    if (fill > 0) tft.fillRect(x + 4, B_VOL_Y + 4, fill, h - 8, B_YEL);
+  }
+
+  void bigPlaying(const char* stationUtf8, bool playing, uint8_t volume) {
+    tft.fillScreen(C_BG);
+    bigClockShown = bigDateShown = "";
+    bigClock();
+    bigDate();
+    tft.fillRect(8, B_ST_Y - 8, W - 16, 2, 0x4208);
+    String st = toLcd(stationUtf8);
+    st.trim();
+    String lines[2];
+    uint8_t sz = 3;
+    int n = wrap(st, (W - 16) / 18, lines, 2);
+    if (n == 2 && lines[1].endsWith("~")) { sz = 2; n = wrap(st, (W - 16) / 12, lines, 2); }
+    if (n == 1) {                           // jeden riadok – pokojne aj väčšie
+      if ((int)lines[0].length() * 24 <= W - 16) sz = 4;
+      Gfx::printCentered(tft, W / 2, B_ST_Y + (sz == 4 ? 12 : 16), sz, B_YEL, lines[0].c_str());
+    } else {
+      for (int i = 0; i < n; i++)
+        Gfx::printCentered(tft, W / 2, B_ST_Y + 2 + i * (sz == 3 ? 28 : 22), sz, B_YEL, lines[i].c_str());
+    }
+    bigState(playing);
+    bigVolume(volume);
+    shownVol = volume;
+  }
+
+  void drawNightLight() {
+    tft.fillScreen(nlColor);
+    bigClockShown = "";
+  }
+  void nightLightClock() {
+    if (bigClockShown == knownClock) return;
+    bigClockShown = knownClock;
+    tft.fillRect(0, H / 2 - 32, W, 64, nlColor);
+    Gfx::printCentered(tft, W / 2, H / 2 - 28, 7, 0x0000, knownClock.c_str());
   }
 }
 
@@ -526,6 +639,14 @@ void updateList(int selected, int playing) {
 
 void showPlaying(const char* stationUtf8, int index, int total,
                  const char* title, uint8_t volume, bool playing) {
+  if (bigMode) {                          // režim pre seniorov: veľké písmo (v11.14)
+    view = View::Playing;
+    lastPlaying = playing;
+    playIdx = index;
+    playTotal = total;
+    bigPlaying(stationUtf8, playing, volume);
+    return;
+  }
   String stationAscii = toLcd(stationUtf8);
   const char* station = stationAscii.c_str();
   view = View::Playing;
@@ -813,6 +934,7 @@ void updateClock(const char* hhmm, const char* date) {
   tickIssAlert();
   tickSpace();
   tickCalendar();
+  if (view == View::NightLight) nightLightClock();
   if (view == View::Saver || view == View::Night) {
     buildSaverInfo();
     if (view == View::Night) SaverScreen::nightTick(tft, sInfo);
@@ -846,7 +968,8 @@ void showEncoderTest(bool clk, bool dt, bool sw, long raw, long clicks, const ch
 }
 
 void updateWifi(int rssi, bool conn) {
-  if (view == View::Saver || view == View::Night) { lastConn = -1; return; }   // bez hlavičky
+  if (view == View::Saver || view == View::Night || view == View::NightLight ||
+      (view == View::Playing && bigMode)) { lastConn = -1; return; }   // bez hlavičky
   int bucket = rssi / 10;
   if ((int)conn == lastConn && bucket == lastRssi) return;
   lastConn = conn;
@@ -991,10 +1114,13 @@ void animateIssAlert() {
 static uint32_t nShownMs = 0, nLastBlink = 0;
 static bool     nBlink = false;
 
-void showAnnounce(const char* textUtf8, const char* whenUtf8, bool reminder) {
+void showAnnounce(const char* textUtf8, const char* whenUtf8, uint8_t kind) {
   view = View::Announce;
+  bool reminder = kind == 1 || kind == 2;
   tft.fillScreen(C_BG);
-  drawHeader(reminder ? L("PRIPOMIENKA", "PŘIPOMÍNKA", "REMINDER") : L("OZNAM", "OZNÁMENÍ", "MESSAGE"));
+  drawHeader(kind == 2 ? L("LIEKY", "LÉKY", "MEDICINE")
+           : kind == 1 ? L("PRIPOMIENKA", "PŘIPOMÍNKA", "REMINDER")
+           : kind == 3 ? L("KALENDÁR", "KALENDÁŘ", "CALENDAR") : L("OZNAM", "OZNÁMENÍ", "MESSAGE"));
   paintClock();
   if (whenUtf8 && *whenUtf8)
     Gfx::printCentered(tft, W / 2, HEADER_H + 8, 1, C_DIM, LcdFont::tr(whenUtf8));
@@ -1025,7 +1151,10 @@ void showAnnounce(const char* textUtf8, const char* whenUtf8, bool reminder) {
     Gfx::printCentered(tft, W / 2, y, sz, C_TEXT, lines[i]);
 
   Gfx::printCentered(tft, W / 2, H - 12, 1, C_DIM,
-                     LcdFont::tr(reminder
+                     LcdFont::tr(kind == 2
+                       ? L("klik = vzal som si, 2x = znova", "klik = vzal jsem si, 2x = znovu",
+                           "click = taken, double = repeat")
+                       : reminder
                        ? L("klik = potvrdiť, 2x klik = znova", "klik = potvrdit, 2x klik = znovu",
                            "click = confirm, double = repeat")
                        : L("klik = zavrieť, 2x klik = znova", "klik = zavřít, 2x klik = znovu",
@@ -1234,7 +1363,16 @@ void animateSaver() {
   SaverScreen::frame(tft, *saverBuf, sInfo, millis());
 }
 
+void setBig(bool on) { bigMode = on; }
+void setNightLight(uint16_t color) { nlColor = color; }
+
 void showNight() {
+  if (nlColor) {                          // nočné svetlo (v11.14)
+    view = View::NightLight;
+    drawNightLight();
+    nightLightClock();
+    return;
+  }
   view = View::Night;
   buildSaverInfo();
   SaverScreen::nightStart(tft, W, H, sInfo);

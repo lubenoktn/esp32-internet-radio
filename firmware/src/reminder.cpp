@@ -16,6 +16,7 @@ namespace {
   time_t  actAt = 0;
   uint8_t actLeft = 0;
   bool    actOn = false;
+  bool    actMed = false;
   volatile bool ackReq = false;
 
   void save() {
@@ -29,6 +30,7 @@ namespace {
       else o["w"] = it.days;
       o["t"] = it.minute;
       o["x"] = it.text;
+      if (it.med) o["k"] = 1;
     }
     String s;
     serializeJson(doc, s);
@@ -79,6 +81,7 @@ void begin() {
       it.days = (o["w"] | 0) & 127;
       it.minute = (o["t"] | 0) % 1440;
       it.text = clean(o["x"] | "");
+      it.med = (o["k"] | 0) == 1;
       if (!it.id || !it.text.length() || (!it.once && !it.days)) continue;
       items.push_back(it);
       if (it.id >= nextId) nextId = it.id + 1;
@@ -186,8 +189,9 @@ void setSettings(const Settings& s) {
   prefs.putBool("night", st.nightSound);
 }
 
-void setActive(const String& text, time_t at, uint8_t left) {
+void setActive(const String& text, time_t at, uint8_t left, bool med) {
   actText = text;
+  actMed = med;
   actAt = at;
   actLeft = left;
   actOn = true;
@@ -197,6 +201,7 @@ bool active() { return actOn; }
 const String& activeText() { return actText; }
 time_t activeAt() { return actAt; }
 uint8_t activeLeft() { return actLeft; }
+bool activeMed() { return actOn && actMed; }
 void requestAck() { ackReq = true; }
 bool takeAck() {
   if (!ackReq) return false;

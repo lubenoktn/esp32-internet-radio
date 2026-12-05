@@ -28,6 +28,9 @@
 //                   klik = späť. Po prvom nastavení WiFi sa ukáže sám. Počas
 //                   nastavenia WiFi je na displeji QR kód na pripojenie k Radio-Setup.
 //   Štatistiky počúvania (od verzie 11.12): web -> Štatistiky
+//   Režim pre seniorov (od verzie 11.14): web -> Senior; každá funkcia zvlášť.
+//                   Hovoriace hodiny: dvojklik na Práve hrá (aj v noci) povie čas.
+//                   Jednoduchý režim: klik = ďalšia stanica. Lieky: klik = vzal som si.
 //   Bootovacia obrazovka (od verzie 11.6): ekvalizér, priebeh štartu, autor
 //   Plánované prepnutie stanice (od verzie 11.5): web -> Moje stanice ->
 //                   Plánované prepnutie; jednorazové alebo v dni v týždni
@@ -63,6 +66,8 @@
 #include "announce.h"
 #include "reminder.h"
 #include "stats.h"
+#include "senior.h"
+#include "family_cal.h"
 
 enum class Screen { List, Playing, Weather, Aircraft, Space, Calendar, Menu, Saver, Night, IssAlert, Announce, Qr };
 
@@ -130,6 +135,14 @@ static bool     annWasAsleep = false;    // po zavretí displej znova zhasne
 static uint32_t annShownMs = 0;
 static const uint32_t ANN_MAX_MS = 30UL * 60 * 1000;   // sám sa zavrie po 30 min
 static bool     annIsRem = false;        // na displeji je pripomienka (v11.11)
+static uint8_t  annKind = 0;             // 0 oznam, 1 pripomienka, 2 lieky, 3 kalendár (v11.14)
+
+// Režim pre seniorov (v11.14)
+static int      lastHourSaid = -1;       // hovoriace hodiny: naposledy ohlásená celá hodina
+static bool     medNotice = false;       // po „Vzal som si“ ukáž na chvíľu „Zapísané“
+static const Senior::Settings& sen() { return Senior::get(); }
+static bool     nightClk() { return disp.nightClock || sen().nl; }   // v noci hodiny / svetlo
+static uint8_t  nightBriNow() { return sen().nl ? sen().nlBri : disp.nightBri; }
 
 // QR kód webu (v11.12): 0 = IP adresa, 1 = radio.local
 static uint8_t  qrMode = 0;
@@ -294,8 +307,8 @@ static int targetPwm() {
     return pctToPwm(isNight ? max<int>(disp.nightBri, 40) : disp.dayBri);
   if (screen == Screen::Announce)        // oznam: v noci aspoň 60 %
     return pctToPwm(isNight ? max<int>(disp.nightBri, 60) : disp.dayBri);
-  if (asleep) return (isNight && disp.nightClock) ? pctToPwm(disp.nightBri) : 0;
-  if (isNight && dimmed) return pctToPwm(disp.nightBri);
+  if (asleep) return (isNight && nightClk()) ? pctToPwm(nightBriNow()) : 0;
+  if (isNight && dimmed) return pctToPwm(nightClk() ? nightBriNow() : disp.nightBri);
   return pctToPwm(disp.dayBri);
 }
 
@@ -354,7 +367,7 @@ static void goToSleep() {
   showPlayingScreen();                   // pripravená obrazovka po zobudení
   UI::updateSleep(-1);
   asleep = true;                         // displej zhasne (v noci ostanú stlmené hodiny)
-  if (isNight && disp.nightClock) showNightScreen();
+  if (isNight && nightClk()) showNightScreen();
   Serial.println("[sleep] uspane");
 }
 
@@ -413,15 +426,20 @@ static void showMenuScreen() {
   for (int i = 0; i < 5; i++)
     snprintf(optTxt[i], sizeof(optTxt[i]), L("Uspať o %d min", "Uspat za %d min", "Sleep in %d min"), opts[i]);
   menuN = 0;
+  bool simple = sen().simple;               // jednoduchý režim: kratšie menu (v11.14)
+  if (sen().talk) { menuTxt[menuN] = L("Povedz čas", "Řekni čas", "Say the time"); menuCode[menuN++] = -5; }
   menuTxt[menuN] = playing ? "Stop" : L("Hrať", "Hrát", "Play");   menuCode[menuN++] = -1;
   if (!radioOff) { menuTxt[menuN] = L("Vypnúť", "Vypnout", "Turn off"); menuCode[menuN++] = -3; }
-  menuTxt[menuN] = L("QR kód webu", "QR kód webu", "Web QR code"); menuCode[menuN++] = -4;
+  if (!simple) { menuTxt[menuN] = L("QR kód webu", "QR kód webu", "Web QR code"); menuCode[menuN++] = -4; }
   int left = sleepLeftS();
   if (left >= 0) {
     snprintf(menuCancel, sizeof(menuCancel), L("Zrušiť (%d min)", "Zrušit (%d min)", "Cancel (%d min)"), (left + 59) / 60);
     menuTxt[menuN] = menuCancel;                 menuCode[menuN++] = 0;
   }
-  for (int i = 0; i < 5; i++) { menuTxt[menuN] = optTxt[i]; menuCode[menuN++] = opts[i]; }
+  for (int i = 0; i < 5; i++) {
+    if (simple && opts[i] != 30 && opts[i] != 60) continue;
+    menuTxt[menuN] = optTxt[i]; menuCode[menuN++] = opts[i];
+  }
   menuTxt[menuN] = L("Späť", "Zpět", "Back");     menuCode[menuN++] = -2;
   menuSel = 0;
   setScreen(Screen::Menu);
@@ -452,8 +470,10 @@ static void portalCallback(const char*, const char*) {
 }
 
 static void powerOff();
+static void sayTime(bool full);
 static void menuClick() {
   int code = menuCode[menuSel];
+  if (code == -5) { showPlayingScreen(); sayTime(true); return; }
   if (code == -3) { powerOff(); return; }
   if (code == -4) { qrMode = 0; showQrScreen(); return; }
   if (code == -1) togglePlay();
@@ -516,7 +536,7 @@ static void endIssAlert() {
   showPlayingScreen();
   if (alertWasAsleep) {                    // bolo uspané – zhasni znova
     asleep = true;
-    if (isNight && disp.nightClock) showNightScreen();
+    if (isNight && nightClk()) showNightScreen();
   }
   alertWasAsleep = false;
 }
@@ -524,12 +544,12 @@ static void endIssAlert() {
 // ---------- Oznam z webu (v11.7) ----------
 static void showAnnounceScreen() {
   setScreen(Screen::Announce);
-  UI::showAnnounce(annText.c_str(), annWhen.c_str(), annIsRem);
+  UI::showAnnounce(annText.c_str(), annWhen.c_str(), annKind);
 }
 
 // Oznam aj pripomienka: displej + gong + hlas. sound = false -> len displej (pripomienka v noci).
 static void startAnnounceEx(const String& text, const String& speech, const String& when,
-                            bool reminder, bool sound) {
+                            uint8_t kind, bool sound) {
   Announce::Settings st = Announce::get();
   if (screen == Screen::IssAlert)       annWasAsleep = alertWasAsleep;
   else if (screen != Screen::Announce)  annWasAsleep = asleep;
@@ -540,7 +560,8 @@ static void startAnnounceEx(const String& text, const String& speech, const Stri
   if (offStart) offStart = 0;              // práve sa vypínalo – zruš odpočet
   annText = text;
   annWhen = when;
-  annIsRem = reminder;
+  annIsRem = kind == 1 || kind == 2;
+  annKind = kind;
   annShownMs = millis();
   showAnnounceScreen();
   if (!sound) {
@@ -558,33 +579,36 @@ static void startAnnounceEx(const String& text, const String& speech, const Stri
 static void startAnnounce(const String& text) {
   startAnnounceEx(text, text,
                   Clock::valid() ? String(L("prijaté ", "přijato ", "received ")) + Clock::timeStr() : String(),
-                  false, true);
+                  0, true);
 }
 
 static void endAnnounce() {
   showPlayingScreen();
   if (annWasAsleep) {                      // bolo uspané – zhasni znova
     asleep = true;
-    if (isNight && disp.nightClock) showNightScreen();
+    if (isNight && nightClk()) showNightScreen();
   }
   annWasAsleep = false;
   annIsRem = false;
+  annKind = 0;
 }
 
 // ---------- Pripomienky (v11.11) ----------
 static void showReminder(bool first) {
   Reminder::Settings rs = Reminder::settings();
   String text = Reminder::activeText();
-  String speech = String(L("Pripomienka: ", "Připomínka: ", "Reminder: ")) + text;
+  bool med = Reminder::activeMed();
+  String speech = String(med ? L("Čas na lieky: ", "Čas na léky: ", "Time for your medicine: ")
+                             : L("Pripomienka: ", "Připomínka: ", "Reminder: ")) + text;
   time_t at = Reminder::activeAt();
   struct tm lt;
   localtime_r(&at, &lt);
   char hm[8];
   snprintf(hm, sizeof(hm), "%02d:%02d", lt.tm_hour, lt.tm_min);
-  String when = String(L("pripomienka ", "připomínka ", "reminder ")) + hm;
+  String when = String(med ? L("lieky ", "léky ", "medicine ") : L("pripomienka ", "připomínka ", "reminder ")) + hm;
   bool sound = !isNight || rs.nightSound;
   Serial.printf("[pripom] %s: %s%s\n", first ? "teraz" : "znova", text.c_str(), sound ? "" : " (noc, bez zvuku)");
-  startAnnounceEx(text, speech, when, true, sound);
+  startAnnounceEx(text, speech, when, med ? 2 : 1, sound);
   remNextMs = 0;
   if (rs.repeatMin && Reminder::activeLeft()) {
     remNextMs = millis() + rs.repeatMin * 60000UL;
@@ -592,8 +616,11 @@ static void showReminder(bool first) {
   }
 }
 
+static void showMedNotice();
 static void startReminder(const Reminder::Item& it) {
-  Reminder::setActive(it.text, time(nullptr), Reminder::settings().repeats);
+  if (Reminder::activeMed())               // predchádzajúce lieky nik nepotvrdil
+    Senior::logMed(Reminder::activeText(), Reminder::activeAt(), false);
+  Reminder::setActive(it.text, time(nullptr), Reminder::settings().repeats, it.med);
   showReminder(true);
 }
 
@@ -601,6 +628,10 @@ static void startReminder(const Reminder::Item& it) {
 static void ackReminder() {
   if (!Reminder::active()) return;
   Serial.println("[pripom] potvrdena");
+  if (Reminder::activeMed()) {             // lieky: zapíš „vzal som si“ (v11.14)
+    Senior::logMed(Reminder::activeText(), Reminder::activeAt(), true);
+    medNotice = true;
+  }
   Reminder::clearActive();
   remNextMs = 0;
 }
@@ -609,20 +640,23 @@ static void reminderLoop() {
   if (Reminder::takeAck()) {
     bool shown = screen == Screen::Announce && annIsRem;
     ackReminder();
-    if (shown) endAnnounce();
+    if (shown) { endAnnounce(); showMedNotice(); }
+    medNotice = false;
   }
   if (remNextMs && Reminder::active() && (int32_t)(millis() - remNextMs) >= 0) {
     remNextMs = 0;
     uint8_t left = Reminder::activeLeft();
     if (left) {
-      Reminder::setActive(Reminder::activeText(), Reminder::activeAt(), left - 1);
+      Reminder::setActive(Reminder::activeText(), Reminder::activeAt(), left - 1, Reminder::activeMed());
       showReminder(false);
     }
   }
   // posledné zopakovanie prebehlo a nik nepotvrdil: ostane na displeji, ďalej sa neopakuje
   if (Reminder::active() && !remNextMs && !Reminder::activeLeft() &&
-      !(screen == Screen::Announce && annIsRem))
+      !(screen == Screen::Announce && annIsRem)) {
+    if (Reminder::activeMed()) Senior::logMed(Reminder::activeText(), Reminder::activeAt(), false);
     Reminder::clearActive();
+  }
 }
 
 // ---------- Plánované prepnutie stanice (v11.5) ----------
@@ -668,6 +702,82 @@ static void runSchedule(const Schedule::Item& it) {
                  Stations::get(idx).name.c_str());
   noticeUntil = millis() + 5000;
   if (!noticeUntil) noticeUntil = 1;
+}
+
+// ---------- Režim pre seniorov (v11.14) ----------
+// Hovoriace hodiny: nahlas čas (full = aj dátum, počasie, meniny)
+static void sayTime(bool full) {
+  String t = Senior::clockSpeech(full);
+  Announce::Settings as = Announce::get();
+  uint8_t v = as.vol ? as.vol : max<uint8_t>(volume, 8);
+  Serial.printf("[hodiny] %s\n", t.c_str());
+  AudioPlayer::speak(t.c_str(), v);
+  if (screen == Screen::Playing && !offStart) {
+    UI::showNotice(L("Hovoriace hodiny", "Mluvící hodiny", "Talking clock"), Clock::timeStr().c_str());
+    noticeUntil = millis() + 4000;
+    if (!noticeUntil) noticeUntil = 1;
+  }
+}
+
+// Po „Vzal som si“: krátky oznam na Práve hrá
+static void showMedNotice() {
+  if (!medNotice) return;
+  medNotice = false;
+  if (screen != Screen::Playing || offStart) return;
+  UI::showNotice(L("Lieky", "Léky", "Medicine"), L("Zapísané, ďakujem", "Zapsáno, děkuji", "Noted, thank you"));
+  noticeUntil = millis() + 4000;
+  if (!noticeUntil) noticeUntil = 1;
+}
+
+// Jednoduchý režim: klik = ďalšia stanica z prvých N
+static void simpleNext() {
+  int n = constrain((int)sen().simpleN, 1, Stations::count());
+  int next = current < n ? current : 0;
+  if (playing && !radioOff) next = (current + 1) % n;
+  if (current >= n) next = 0;
+  playStation(next);
+  char t[32];
+  snprintf(t, sizeof(t), "%s %d / %d", L("Stanica", "Stanice", "Station"), next + 1, n);
+  UI::showNotice(t, Stations::get(next).name.c_str());
+  noticeUntil = millis() + 3000;
+  if (!noticeUntil) noticeUntil = 1;
+}
+
+static uint8_t volFloor() { return sen().minVolOn ? sen().minVol : 0; }
+
+// Nastavenia zmenené na webe: displej, hlasitosť
+static void applySenior(bool redraw) {
+  UI::setBig(sen().big);
+  UI::setNightLight(Senior::nightLightColor());
+  if (!radioOff && volume < volFloor()) {
+    volume = volFloor();
+    AudioPlayer::setVolume(volume);
+    scheduleSave();
+  }
+  if (!redraw) return;
+  if (screen == Screen::Night) showNightScreen();
+  else if (screen == Screen::Playing || (screen == Screen::List && sen().simple)) showPlayingScreen();
+  else if (screen == Screen::Menu) showMenuScreen();
+}
+
+// Raz za sekundu: hodinové hlásenie, rodinný kalendár, test z webu
+static void seniorLoop(bool alerting) {
+  if (Senior::takeChanged()) applySenior(true);
+  if (Senior::takeSayRequest()) sayTime(sen().talkWeather);
+  if (!Clock::valid()) return;
+  time_t now = time(nullptr);
+  struct tm lt;
+  localtime_r(&now, &lt);
+  if (sen().talk && sen().hourly && lt.tm_min == 0 && lt.tm_hour != lastHourSaid) {
+    lastHourSaid = lt.tm_hour;
+    int h = lt.tm_hour, a = sen().hFrom, b = sen().hTo;
+    bool inRange = a <= b ? (h >= a && h <= b) : (h >= a || h <= b);
+    if (inRange && !isNight && !alerting && !AudioPlayer::speaking()) sayTime(false);
+  }
+  if (lt.tm_min != 0) lastHourSaid = -1;
+  String t, sp, w;
+  if (FamilyCal::poll(now, t, sp, w))
+    startAnnounceEx(t, sp, w, 3, !isNight || Reminder::settings().nightSound);
 }
 
 // ---------- Volania z webovej stránky ----------
@@ -829,7 +939,7 @@ static void webDisplayShow(uint8_t what) {
   wakeUp();
   if (what == 9) {                        // ukážka nočných hodín na 20 s
     nightTestUntil = millis() + 20000;
-    previewPct = max<uint8_t>(disp.nightBri, 1);
+    previewPct = max<uint8_t>(nightBriNow(), 1);     // nočné svetlo má vlastný jas (v11.14)
     previewUntil = nightTestUntil;
     showNightScreen();
   } else if (what >= 1 && what <= 3) {    // šetrič ostane, kým sa niekto nedotkne
@@ -896,6 +1006,7 @@ static void powerOff() {
   sleepStopped = false;
   if (playing) { AudioPlayer::stop(); playing = false; }
   volume = startVol != START_VOL_LAST ? startVol : volRestore;  // hlasitosť po zapnutí
+  volume = max<uint8_t>(volume, volFloor());
   AudioPlayer::setVolume(volume);
   UI::setPowerOff(true);
   scheduleSave();
@@ -922,14 +1033,15 @@ static void changeVolume(int delta) {
     offStart = 0;
     showPlayingScreen();
   }
-  int v = constrain((int)volume + delta, 0, VOLUME_MAX);
+  int lo = volFloor();                    // minimálna hlasitosť (v11.14)
+  int v = constrain((int)volume + delta, lo, VOLUME_MAX);
   if (v != volume) {
     volume = v;
     AudioPlayer::setVolume(volume);
     UI::updateVolume(volume);
     scheduleSave();
   }
-  if (delta < 0 && volume == 0 && !offStart) {     // ďalej doľava = vypínanie
+  if (delta < 0 && volume <= lo && !offStart && (lo == 0 || sen().knobOff)) {   // ďalej doľava = vypínanie
     offStart = now ? now : 1;
     volRestore = volSteady >= 3 ? volSteady : VOLUME_DEFAULT;
     UI::showPowerOff(0);
@@ -955,6 +1067,12 @@ static void handleInput() {
       noticeUntil = 0;
       if (screen == Screen::Playing) { showPlayingScreen(); return; }
     }
+    // hovoriace hodiny: dvojklik povie čas aj na zhasnutom / nočnom displeji (v11.14)
+    if (sen().talk && ev == ButtonEvent::DoubleClick &&
+        (asleep || dimmed || screen == Screen::Saver || screen == Screen::Night)) {
+      sayTime(sen().talkWeather);
+      return;
+    }
     if (asleep) {                         // uspané: prvý dotyk len zapne displej
       wakeUp();
       dimmed = false;
@@ -971,9 +1089,11 @@ static void handleInput() {
         ackReminder();
       } else if (ev == ButtonEvent::DoubleClick) { Announce::repeat(); return; }
       annIsRem = false;
+      annKind = 0;
       annWasAsleep = false;
       dimmed = false;
       showPlayingScreen();
+      showMedNotice();
       return;
     }
     if (screen == Screen::IssAlert) {      // upozornenie ISS: dotyk ho zavrie
@@ -1010,8 +1130,14 @@ static void handleInput() {
 
     case Screen::Playing:
       if (delta) changeVolume(delta);
-      if (ev == ButtonEvent::Click)       showListScreen();
-      if (ev == ButtonEvent::DoubleClick) showWeatherScreen();
+      if (ev == ButtonEvent::Click) {
+        if (sen().simple) simpleNext();      // jednoduchý režim: ďalšia stanica
+        else              showListScreen();
+      }
+      if (ev == ButtonEvent::DoubleClick) {
+        if (sen().talk)         sayTime(sen().talkWeather);   // hovoriace hodiny
+        else if (!sen().simple) showWeatherScreen();
+      }
       if (ev == ButtonEvent::LongPress)   showMenuScreen();
       break;
 
@@ -1098,11 +1224,14 @@ void setup() {
 
   Stations::begin();
   Stats::begin();                          // štatistiky počúvania (v11.12)
+  Senior::begin();                         // režim pre seniorov (v11.14)
+  applySenior(false);
   prefs.begin("radio", false);
   current = constrain(prefs.getInt("station", 0), 0, Stations::count() - 1);
   volume  = prefs.getUChar("volume", VOLUME_DEFAULT);
   startVol = prefs.getUChar("startVol", START_VOL_DEFAULT);
   if (startVol != START_VOL_LAST) volume = min<uint8_t>(startVol, VOLUME_MAX);  // štartovacia hlasitosť
+  volume = max<uint8_t>(volume, volFloor());   // minimálna hlasitosť (v11.14)
   rotation = prefs.getUChar("rotation", TFT_ROTATION) & 3;
   if (rotation != TFT_ROTATION) UI::setRotation(rotation);
   UI::bootBegin();                         // bootovacia obrazovka (v11.6)
@@ -1139,6 +1268,7 @@ void setup() {
   Schedule::begin();
   Announce::begin();                       // oznam z webu (v11.7), vyrobí gong
   Reminder::begin();                       // pripomienky (v11.11)
+  FamilyCal::begin();                      // rodinný kalendár (v11.14)
   WebUI::Callbacks cb = { webPlay, webStop, webVolume, webRemoved, webMoved,
                           webChanged, webCurrent, webPlaying, webVolumeGet,
                           webRotation, webRotationGet,
@@ -1253,6 +1383,8 @@ void loop() {
       reminderLoop();
     }
 
+    seniorLoop(alerting);                  // režim pre seniorov (v11.14)
+
     // Plánované prepnutie stanice (v11.5)
     {
       Schedule::Item it;
@@ -1268,7 +1400,7 @@ void loop() {
     if (!isNight) dimmed = false;
     else if (!asleep && now - lastActivity > NIGHT_AWAKE_S * 1000UL) dimmed = true;
     if (nightTestUntil && (int32_t)(nightTestUntil - now) <= 0) nightTestUntil = 0;
-    bool wantNight = nightTestUntil || (isNight && disp.nightClock && (asleep || dimmed));
+    bool wantNight = nightTestUntil || (isNight && nightClk() && (asleep || dimmed));
     if (wantNight && screen != Screen::Night && !alerting) showNightScreen();
     if (!wantNight && screen == Screen::Night) showPlayingScreen();   // ráno
 
