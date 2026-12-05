@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include "weather.h"
 #include "aircraft.h"
+#include "iss_calc.h"
 
 namespace UI {
   void begin();
@@ -68,4 +69,8 @@ namespace UI {
   void animateSaver();         // volať v každom loop()
   // Nočné hodiny: veľké číslice, dátum, teplota (obnovuje updateClock)
   void showNight();
+
+  // Upozornenie pred preletom ISS (od verzie 10): odpočet, smer, výška, obloha
+  void showIssAlert(const IssCalc::Pass& p);
+  void animateIssAlert();      // volať v každom loop() (obloha, blikanie)
 }

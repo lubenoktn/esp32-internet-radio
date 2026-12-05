@@ -4,7 +4,7 @@
 // ============================================================
 
 // Verzia firmvéru (ukáže sa na webe v záložke Systém)
-#define FW_VERSION    "9.0"
+#define FW_VERSION    "10.0"
 
 // ---------- Rotačný enkodér KY-040 ----------
 #define PIN_ENC_CLK   10
