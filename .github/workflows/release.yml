@@ -65,10 +65,18 @@ jobs:
 
       - name: Knižnice
         # Adafruit ST7735 si ako závislosť stiahne knižnicu SD z registra (pre AVR),
-        # ktorá prekryje SD z ESP32 frameworku a build padne. Preto ju zmažeme.
+        # ktorá prekryje SD z ESP32 frameworku a build padne. Jej obsah preto nahradíme
+        # knižnicou SD z frameworku (súbor .piopm ostane, aby ju PlatformIO znova nesťahoval).
         run: |
           pio pkg install -d firmware -e esp32s3
-          rm -rf firmware/.pio/libdeps/esp32s3/SD
+          D=firmware/.pio/libdeps/esp32s3/SD
+          FW_SD=$(find ~/.platformio/packages -maxdepth 4 -type d -path '*framework-arduinoespressif32*/libraries/SD' | head -n1)
+          echo "framework SD: $FW_SD"
+          if [ -d "$D" ] && [ -n "$FW_SD" ]; then
+            find "$D" -mindepth 1 -maxdepth 1 ! -name .piopm -exec rm -rf {} +
+            cp -r "$FW_SD"/. "$D"/
+            ls -la "$D"
+          fi
 
       - name: Build
         run: pio run -d firmware -e esp32s3
