@@ -12,6 +12,7 @@
 #include "space_screen.h"
 #include "web_page.h"
 #include "ota.h"
+#include "backup.h"
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
@@ -712,6 +713,7 @@ void begin(const Callbacks& callbacks) {
   server.on("/api/ann/set",          HTTP_POST, handleAnnSet);
   server.on("/api/iss/refresh",      HTTP_POST, [] { Iss::refresh(); sendSky(); });
   Ota::attachWeb(server);                // aktualizácia firmvéru (záložka Systém)
+  Backup::attachWeb(server);             // záloha a obnova nastavení (v11.9)
   server.onNotFound([] { server.send(404, "text/plain", "404"); });
   server.begin();
   Serial.printf("[web] http://%s\n", WiFi.localIP().toString().c_str());
