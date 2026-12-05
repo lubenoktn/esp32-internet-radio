@@ -1,4 +1,25 @@
-# Krabička pre internetové rádio – koncept A „Retro stolové“
+# Krabička pre internetové rádio
+
+## Ktorú krabičku vybrať
+
+Obe novšie verzie sú plnohodnotné a vyskúšané v OpenSCADe na kolízie. Vyber si podľa toho, kade chceš viesť USB kábel:
+
+| | [v3](v3) | [v2](v2) |
+|---|---|---|
+| Rozmery | 122 × 84 × **58** mm | 122 × 84 × **72** mm |
+| ESP32 | naprieč, vzadu na plošáku | pozdĺž, USB-C k zadnej hrane |
+| USB-C kábel | z **pravého boku** | **zozadu** (cez veko) |
+| Plošák | 66 × 50 mm | 50 × 64 mm |
+| Materiál predného dielu | ~84 cm³ | ~100 cm³ |
+| Kedy | stojí pri stene, chceš plytšiu krabičku (vytlačená a odskúšaná) | kábel má ísť dozadu, z boku ti prekáža |
+
+Reproduktor Ø40 mm so západkami, vetranie, miesto pre AHT20 vo veku, displej a enkodér sú v oboch rovnaké.
+
+**Gombík:** pre obe verzie použi [`gombiky/stl/gombik-A.stl`](gombiky) (kompakt Ø22). Pôvodné `knob.stl` stoja asi 6 mm nad panelom. Ďalšie varianty (B plochý, C kohútik) sú v [gombiky/](gombiky).
+
+---
+
+# v1 – koncept A „Retro stolové“ (pôvodná)
 
 Vonkajšie rozmery: **150 × 90 × 80 mm** (šírka × výška × hĺbka s vekom).
 
