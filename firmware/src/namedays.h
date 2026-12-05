@@ -1,8 +1,16 @@
 #pragma once
 #include <stdint.h>
 
-// Meniny (oficiálny slovenský kalendár) a sviatky SR – všetko offline vo flash.
+// Meniny a sviatky – všetko offline vo flash.
+// Od verzie 11 dva kalendáre: slovenský (meniny + sviatky SR) a český
+// (jmeniny + svátky ČR). Názvy sviatkov sú v jazyku rozhrania (I18n).
 namespace Namedays {
+  enum Cal : uint8_t { CAL_SK = 0, CAL_CZ = 1, CAL_COUNT = 2 };
+  void    begin();              // načíta kalendár z NVS ("radio" / "cal")
+  uint8_t calendar();
+  void    setCalendar(uint8_t c);
+  const char* calLabel(uint8_t c); // "SK" / "CZ"
+
   // Mená na daný deň (UTF-8, napr. "Andrej, Ondrej, Andreas"), "" ak nik nemá meniny.
   // 29. február má mená len v prestupnom roku.
   const char* names(int year, int month, int day);
@@ -22,14 +30,12 @@ namespace Namedays {
   int nextDayOff(int year, int month, int day, Holiday& h, int& hy, int& hm, int& hd);
 
   // Hľadanie mena (bez ohľadu na veľkosť písmen a diakritiku): vráti počet nájdených dní
-  // a prvý z nich v month/day. Hľadá sa celé meno, napr. "lubos" -> 10. 3.? (Ľuboš)
+  // a prvý z nich v month/day. Hľadá sa celé meno, napr. "lubos" -> 10. 3. (Ľuboš) v SK kalendári
   int find(const char* name, int& month, int& day);
 
   int daysInMonth(int year, int month);
   int weekday(int year, int month, int day);      // 0 = nedeľa
   void addDays(int& year, int& month, int& day, int delta);
 
-  extern const char* const kDayName[7];           // "Nedeľa", "Pondelok", ...
-  extern const char* const kDayShort[7];          // "Ne", "Po", ...
-  extern const char* const kMonthGen[12];         // "januára", "februára", ...
+  // Názvy dní a mesiacov: I18n::dayName(), dayShort(), monthGen()
 }

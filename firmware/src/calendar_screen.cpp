@@ -3,6 +3,7 @@
 #include "namedays.h"
 #include <math.h>
 #include <stdio.h>
+#include "i18n.h"
 
 using namespace Gfx;
 
@@ -16,8 +17,6 @@ namespace {
   const uint16_t C_PAPER  = 0xEF5B;
   const uint16_t C_INK    = 0x2104;
 
-  const char* const kMonShort[12] = { "JAN", "FEB", "MAR", "APR", "MÁJ", "JÚN",
-                                      "JÚL", "AUG", "SEP", "OKT", "NOV", "DEC" };
 
   uint32_t hash(uint32_t x) {
     x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; x ^= x >> 16;
@@ -62,11 +61,11 @@ void drawPageFrame(Adafruit_GFX& s, int y, int m, int d, int offset, uint32_t ms
     s.fillCircle(rx, py, 3, 0x6B4D);
     s.fillCircle(rx, py, 1, bg);
   }
-  printCentered(s, px + pw / 2, py + 6, 1, C_TEXT, tr(kMonShort[m - 1]));
+  printCentered(s, px + pw / 2, py + 6, 1, C_TEXT, tr(I18n::monthShort(m)));
   char b[8];
   snprintf(b, sizeof(b), "%d", d);
   printCentered(s, px + pw / 2 + 1, py + 24, 4, red ? C_RED : C_INK, b);
-  printCentered(s, px + pw / 2, py + ph - 12, 1, red ? C_RED : 0x6B4D, tr(Namedays::kDayName[wd]));
+  printCentered(s, px + pw / 2, py + ph - 12, 1, red ? C_RED : 0x6B4D, tr(I18n::dayName(wd)));
 
   // iskričky okolo listu (keď niekto má meniny)
   if (*Namedays::names(y, m, d) || h.kind) {
@@ -90,15 +89,20 @@ void drawStatic(Adafruit_GFX& g, int W, int H, int top, int y0, int m0, int d0, 
   char b[64], lines[4][40];
 
   // nadpis nad menami
-  if (offset == 0)       snprintf(b, sizeof(b), "Dnes má meniny");
-  else if (offset == 1)  snprintf(b, sizeof(b), "Zajtra má meniny");
-  else if (offset == -1) snprintf(b, sizeof(b), "Včera mal(a) meniny");
-  else                   snprintf(b, sizeof(b), "%d. %s %d", d, Namedays::kMonthGen[m - 1], y);
+  const bool cz = Namedays::calendar() == Namedays::CAL_CZ;
+  if (offset == 0)       snprintf(b, sizeof(b), "%s", cz ? L("Dnes má meniny", "Dnes má svátek", "Name day today")
+                                                         : L("Dnes má meniny", "Dnes má jmeniny", "Name day today"));
+  else if (offset == 1)  snprintf(b, sizeof(b), "%s", cz ? L("Zajtra má meniny", "Zítra má svátek", "Name day tomorrow")
+                                                         : L("Zajtra má meniny", "Zítra má jmeniny", "Name day tomorrow"));
+  else if (offset == -1) snprintf(b, sizeof(b), "%s", cz ? L("Včera mal(a) meniny", "Včera měl(a) svátek", "Name day yesterday")
+                                                         : L("Včera mal(a) meniny", "Včera měl(a) jmeniny", "Name day yesterday"));
+  else if (I18n::lang() == I18n::EN) snprintf(b, sizeof(b), "%d %s %d", d, I18n::monthGen(m), y);
+  else                   snprintf(b, sizeof(b), "%d. %s %d", d, I18n::monthGen(m), y);
   printAt(g, rx, top + 8, 1, offset ? C_ACCENT : C_DIM, tr(b));
 
   const char* names = Namedays::names(y, m, d);
   Namedays::Holiday h = Namedays::holiday(y, m, d);
-  const char* txt = *names ? names : (h.kind ? h.name : "nikto");
+  const char* txt = *names ? names : (h.kind ? h.name : L("nikto", "nikdo", "nobody"));
   const char* conv = tr(txt);
   int per2 = (W - rx - 2) / 12;
   int n = wrap(conv, per2, lines, 3);
@@ -114,18 +118,18 @@ void drawStatic(Adafruit_GFX& g, int W, int H, int top, int y0, int m0, int d0, 
   // sviatok
   int yy = top + PAGE_H + 10;
   if (h.kind && *names) {
-    const char* kind = h.kind == Namedays::DAY_OFF ? "Sviatok, voľno: " :
-                       h.kind == Namedays::STATE ? "Štátny sviatok: " : "";
+    const char* kind = h.kind == Namedays::DAY_OFF ? L("Sviatok, voľno: ", "Svátek, volno: ", "Holiday: ") :
+                       h.kind == Namedays::STATE ? L("Štátny sviatok: ", "Státní svátek: ", "State holiday: ") : "";
     snprintf(b, sizeof(b), "%s%s", kind, h.name);
     n = wrap(tr(b), (W - 16) / 6, lines, 2);
     if (n < 0) n = 2;
     for (int i = 0; i < n; i++) printAt(g, 8, yy + i * 11, 1, holidayColor(h.kind), lines[i]);
     yy += n * 11 + 3;
   } else if (h.kind == Namedays::STATE && !*names) {
-    printAt(g, 8, yy, 1, C_DIM, tr("štátny sviatok, pracovný deň"));
+    printAt(g, 8, yy, 1, C_DIM, tr(L("štátny sviatok, pracovný deň", "státní svátek, pracovní den", "state holiday, working day")));
     yy += 14;
   } else if (h.kind == Namedays::DAY_OFF && !*names) {
-    printAt(g, 8, yy, 1, C_OK, tr("deň pracovného pokoja"));
+    printAt(g, 8, yy, 1, C_OK, tr(L("deň pracovného pokoja", "den pracovního klidu", "public holiday, day off")));
     yy += 14;
   }
 
@@ -141,7 +145,7 @@ void drawStatic(Adafruit_GFX& g, int W, int H, int top, int y0, int m0, int d0, 
     Namedays::Holiday hh = Namedays::holiday(cy, cm, cd);
     const char* nm = Namedays::names(cy, cm, cd);
     bool off = wd == 0 || wd == 6 || hh.kind == Namedays::DAY_OFF;
-    snprintf(b, sizeof(b), "%s %d.%d.", Namedays::kDayShort[wd], cd, cm);
+    snprintf(b, sizeof(b), "%s %d.%d.", I18n::dayShort(wd), cd, cm);
     printAt(g, 8, yy + i * 12, 1, off ? C_ACCENT : C_DIM, tr(b));
     const char* show = *nm ? nm : hh.name;
     char row[40];
@@ -156,14 +160,15 @@ void drawStatic(Adafruit_GFX& g, int W, int H, int top, int y0, int m0, int d0, 
   int hy, hm, hd;
   int days = Namedays::nextDayOff(y0, m0, d0, nh, hy, hm, hd);
   if (days > 0) {
-    snprintf(b, sizeof(b), "Voľno: %s %s", nh.shortName,
-             days == 1 ? "zajtra" : "");
-    char tail[16] = "";
-    if (days > 1) snprintf(tail, sizeof(tail), "o %d dn%s", days, days < 5 ? "i" : "í");
+    snprintf(b, sizeof(b), "%s%s %s", L("Voľno: ", "Volno: ", "Day off: "), nh.shortName,
+             days == 1 ? L("zajtra", "zítra", "tomorrow") : "");
+    char tail[24] = "";
+    if (days > 1) snprintf(tail, sizeof(tail), L("o %d %s", "za %d %s", "in %d %s"), days,
+                           I18n::pick(days, L("deň", "den", "day"), L("dni", "dny", "days"), L("dní", "dní", "days")));
     strncat(b, tail, sizeof(b) - strlen(b) - 1);
     printAt(g, 8, H - 12, 1, C_OK, tr(b));
   } else if (days == 0) {
-    snprintf(b, sizeof(b), "Dnes je voľno: %s", nh.shortName);
+    snprintf(b, sizeof(b), "%s%s", L("Dnes je voľno: ", "Dnes je volno: ", "Day off today: "), nh.shortName);
     printAt(g, 8, H - 12, 1, C_OK, tr(b));
   }
 }

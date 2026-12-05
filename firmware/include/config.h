@@ -4,7 +4,7 @@
 // ============================================================
 
 // Verzia firmvéru (ukáže sa na webe v záložke Systém)
-#define FW_VERSION    "10.0"
+#define FW_VERSION    "11.3"
 
 // ---------- Rotačný enkodér KY-040 ----------
 #define PIN_ENC_CLK   10
@@ -64,6 +64,8 @@
 #define BTN_WIFI_RESET_MS     5000   // podržanie = vymazanie WiFi
 #define VOLUME_MAX            21
 #define VOLUME_DEFAULT        10
+#define START_VOL_DEFAULT     6     // hlasitosť po zapnutí (v11.3)
+#define START_VOL_LAST        255   // = hrať s poslednou hlasitosťou
 
 // ---------- Dátum a čas (NTP) ----------
 // Europe/Bratislava: SEČ / SELČ, prepínanie poslednú nedeľu v marci a októbri

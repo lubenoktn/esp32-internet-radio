@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "i18n.h"
 
 using namespace Gfx;
 
@@ -32,14 +33,13 @@ namespace {
     char tm[8] = "";
     if (withTime) snprintf(tm, sizeof(tm), " %d:%02d", c.tm_hour, c.tm_min);
     int y = a.tm_year + 1900, m = a.tm_mon + 1, d = a.tm_mday;
-    if (c.tm_year == a.tm_year && c.tm_yday == a.tm_yday) { snprintf(b, n, "dnes%s", tm); return; }
+    if (c.tm_year == a.tm_year && c.tm_yday == a.tm_yday) { snprintf(b, n, "%s%s", L("dnes", "dnes", "today"), tm); return; }
     Namedays::addDays(y, m, d, 1);
     if (c.tm_year + 1900 == y && c.tm_mon + 1 == m && c.tm_mday == d) {
-      snprintf(b, n, "zajtra%s", tm);
+      snprintf(b, n, "%s%s", L("zajtra", "zítra", "tmrw"), tm);
       return;
     }
-    static const char* wd[7] = { "ne", "po", "ut", "st", "št", "pi", "so" };
-    snprintf(b, n, "%s %d.%d.%s", wd[c.tm_wday], c.tm_mday, c.tm_mon + 1, tm);
+    snprintf(b, n, "%s %d.%d.%s", I18n::dayShort(c.tm_wday), c.tm_mday, c.tm_mon + 1, tm);
   }
 
   void fmtDur(long s, char* b, size_t n) {          // "1 h 12 min", "8 min", "45 s"
@@ -146,18 +146,14 @@ int moonY(int top) { return top + 2; }
 int skyX() { return 2; }
 int skyY(int top) { return top + 150; }
 
-const char* compass(double deg) {
-  static const char* n[] = { "S", "SV", "V", "JV", "J", "JZ", "Z", "SZ" };
-  int i = (int)floor(fmod(deg + 22.5 + 720, 360) / 45);
-  return n[i & 7];
-}
+const char* compass(double deg) { return I18n::compass(deg); }
 
 void drawStatic(Adafruit_GFX& g, int W, int top, const View& v, uint16_t bg) {
   const int rx = MOON + 4;
   char b[48];
   if (!v.timeOk) {
-    printAt(g, rx, top + 40, 2, C_TEXT, tr("Čakám na"));
-    printAt(g, rx, top + 60, 2, C_TEXT, tr("čas (NTP)"));
+    printAt(g, rx, top + 40, 2, C_TEXT, tr(L("Čakám na", "Čekám na", "Waiting")));
+    printAt(g, rx, top + 60, 2, C_TEXT, tr(L("čas (NTP)", "čas (NTP)", "for time")));
     return;
   }
   // názov fázy
@@ -170,19 +166,22 @@ void drawStatic(Adafruit_GFX& g, int W, int top, const View& v, uint16_t bg) {
   int y = top + 50;
   snprintf(b, sizeof(b), "%d %%", (int)lround(v.moon.illum * 100));
   printAt(g, rx, y, 2, C_TEXT, b);
-  printAt(g, rx + textW(b, 2) + 6, y + 7, 1, C_DIM, tr("osvetlený"));
+  printAt(g, rx + textW(b, 2) + 6, y + 7, 1, C_DIM, tr(L("osvetlený", "osvětlený", "lit")));
 
   // nov a spln
-  struct { const char* lbl; time_t t; } ph[2] = { { "Nov", v.nextNew }, { "Spln", v.nextFull } };
-  if (v.nextFull && v.nextFull < v.nextNew) { ph[0] = { "Spln", v.nextFull }; ph[1] = { "Nov", v.nextNew }; }
+  const char* lNew = L("Nov", "Nov", "New");
+  const char* lFull = L("Spln", "Úpl.", "Full");
+  struct { const char* lbl; time_t t; } ph[2] = { { lNew, v.nextNew }, { lFull, v.nextFull } };
+  if (v.nextFull && v.nextFull < v.nextNew) { ph[0] = { lFull, v.nextFull }; ph[1] = { lNew, v.nextNew }; }
   for (int i = 0; i < 2; i++) {
     if (!ph[i].t) continue;
     long days = (long)((ph[i].t - v.now + 43200) / 86400);
-    printAt(g, rx, top + 74 + i * 12, 1, C_DIM, ph[i].lbl);
+    printAt(g, rx, top + 74 + i * 12, 1, C_DIM, tr(ph[i].lbl));
     if (days >= 2) {
       struct tm lt;
       localtime_r(&ph[i].t, &lt);
-      snprintf(b, sizeof(b), "%d.%d. o %ld dn%s", lt.tm_mday, lt.tm_mon + 1, days, days < 5 ? "i" : "í");
+      snprintf(b, sizeof(b), L("%d.%d. o %ld %s", "%d.%d. za %ld %s", "%d.%d. in %ld %s"), lt.tm_mday, lt.tm_mon + 1, days,
+               I18n::pick(days, L("deň", "den", "day"), L("dni", "dny", "days"), L("dní", "dní", "days")));
     } else {
       fmtWhen(v.now, ph[i].t, b, sizeof(b), true);
     }
@@ -199,7 +198,7 @@ void drawSun(Adafruit_GFX& g, int W, int top, const View& v, uint16_t bg) {
   if (!v.timeOk) return;
   const Astro::SunDay& s = v.sun;
   if (s.polar) {
-    printAt(g, 10, y0 + 10, 2, C_SUN, tr(s.polar > 0 ? "Polárny deň" : "Polárna noc"));
+    printAt(g, 10, y0 + 10, 2, C_SUN, tr(s.polar > 0 ? L("Polárny deň", "Polární den", "Polar day") : L("Polárna noc", "Polární noc", "Polar night")));
     return;
   }
   // východ – malé slnko so šípkou hore
@@ -227,9 +226,9 @@ void drawSun(Adafruit_GFX& g, int W, int top, const View& v, uint16_t bg) {
   long len2 = v.sunTomorrow.rise && v.sunTomorrow.set ? (long)(v.sunTomorrow.set - v.sunTomorrow.rise) : len;
   long diff = len2 - len;
   char c[24] = "";
-  if (labs(diff) >= 30) snprintf(c, sizeof(c), ", zajtra %s%ld min", diff > 0 ? "+" : "-", (labs(diff) + 30) / 60);
-  else if (len) snprintf(c, sizeof(c), ", zajtra rovnako");
-  snprintf(b, sizeof(b), "Dĺžka dňa %ld h %ld min%s", len / 3600, (len % 3600) / 60, c);
+  if (labs(diff) >= 30) snprintf(c, sizeof(c), L(", zajtra %s%ld min", ", zítra %s%ld min", ", tmrw %s%ld min"), diff > 0 ? "+" : "-", (labs(diff) + 30) / 60);
+  else if (len) snprintf(c, sizeof(c), "%s", L(", zajtra rovnako", ", zítra stejně", ", tmrw same"));
+  snprintf(b, sizeof(b), L("Dĺžka dňa %ld h %ld min%s", "Délka dne %ld h %ld min%s", "Day length %ld h %ld min%s"), len / 3600, (len % 3600) / 60, c);
   printAt(g, 8, y0 + 28, 1, C_DIM, tr(b));
 }
 
@@ -238,7 +237,7 @@ void drawIss(Adafruit_GFX& g, int W, int H, int top, const View& v, uint16_t bg)
   g.fillRect(x, y0 - 2, W - x, H - y0 + 2, bg);
   char b[48], t[24];
   if (v.live) {
-    printAt(g, x, y0, 1, C_OK, tr("ISS JE NAD OBZOROM!"));
+    printAt(g, x, y0, 1, C_OK, tr(L("ISS JE NAD OBZOROM!", "ISS JE NAD OBZOREM!", "ISS IS UP NOW!")));
     // znak stupňa: malý krúžok namiesto "°"
     snprintf(b, sizeof(b), "%d", (int)lround(v.look.el));
     printAt(g, x, y0 + 12, 2, C_TEXT, b);
@@ -246,34 +245,34 @@ void drawIss(Adafruit_GFX& g, int W, int H, int top, const View& v, uint16_t bg)
     g.drawCircle(x + w + 2, y0 + 14, 2, C_TEXT);
     printAt(g, x + w + 8, y0 + 12, 2, C_ACCENT, compass(v.look.az));
     fmtDur((long)(v.pass.los - v.now), t, sizeof(t));
-    snprintf(b, sizeof(b), "zapadne o %s", t);
-    printAt(g, x, y0 + 32, 1, C_TEXT, b);
-    snprintf(b, sizeof(b), "%d km od teba", (int)lround(v.look.rangeKm));
+    snprintf(b, sizeof(b), L("zapadne o %s", "zapadne za %s", "sets in %s"), t);
+    printAt(g, x, y0 + 32, 1, C_TEXT, tr(b));
+    snprintf(b, sizeof(b), L("%d km od teba", "%d km od tebe", "%d km away"), (int)lround(v.look.rangeKm));
     printAt(g, x, y0 + 44, 1, C_DIM, b);
     bool dark = v.sunEl < -6;
     printAt(g, x, y0 + 56, 1, v.look.sunlit && dark ? C_OK : C_DIM,
-            tr(v.look.sunlit ? (dark ? "pozri hore - svieti!" : "nie je vidieť (deň)") : "v tieni Zeme"));
+            tr(v.look.sunlit ? (dark ? L("pozri hore - svieti!", "podívej se nahoru!", "look up - it shines!") : L("nie je vidieť (deň)", "není vidět (den)", "not visible (day)")) : L("v tieni Zeme", "ve stínu Země", "in Earth's shadow")));
     return;
   }
   if (!v.tle) {
     printAt(g, x, y0 + 4, 1, C_DIM, "ISS");
-    printAt(g, x, y0 + 18, 2, C_TEXT, tr(v.error ? "bez dát" : "Načítavam"));
-    printAt(g, x, y0 + 40, 1, C_DIM, tr(v.error ? "skúšam znova..." : "dráhu stanice..."));
+    printAt(g, x, y0 + 18, 2, C_TEXT, tr(v.error ? L("bez dát", "bez dat", "no data") : L("Načítavam", "Načítám", "Loading")));
+    printAt(g, x, y0 + 40, 1, C_DIM, tr(v.error ? L("skúšam znova...", "zkouším znovu...", "retrying...") : L("dráhu stanice...", "dráhu stanice...", "station orbit...")));
     return;
   }
   if (!v.passCount) {
-    printAt(g, x, y0 + 4, 1, C_DIM, tr("ISS - prelety"));
-    printAt(g, x, y0 + 18, 2, C_TEXT, tr("počítam..."));
+    printAt(g, x, y0 + 4, 1, C_DIM, tr(L("ISS - prelety", "ISS - přelety", "ISS - passes")));
+    printAt(g, x, y0 + 18, 2, C_TEXT, tr(L("počítam...", "počítám...", "computing...")));
     return;
   }
   const IssCalc::Pass& p = v.pass;
-  if (v.passCount > 1) snprintf(b, sizeof(b), "ISS - prelet %d/%d", v.passIdx + 1, v.passCount);
-  else snprintf(b, sizeof(b), "ISS - najbližší prelet");
+  if (v.passCount > 1) snprintf(b, sizeof(b), L("ISS - prelet %d/%d", "ISS - přelet %d/%d", "ISS - pass %d/%d"), v.passIdx + 1, v.passCount);
+  else snprintf(b, sizeof(b), "%s", L("ISS - najbližší prelet", "ISS - nejbližší přelet", "ISS - next pass"));
   printAt(g, x, y0, 1, C_DIM, tr(b));
   fmtWhen(v.now, p.aos, b, sizeof(b));
   printAt(g, x, y0 + 12, 2, C_TEXT, tr(b));
   fmtDur((long)(p.aos - v.now), t, sizeof(t));
-  snprintf(b, sizeof(b), "o %s, max %d", t, (int)lround(p.maxEl));
+  snprintf(b, sizeof(b), L("o %s, max %d", "za %s, max %d", "in %s, max %d"), t, (int)lround(p.maxEl));
   const char* when = tr(b);              // "št 4.12. 18:30" – s diakritikou
   printAt(g, x, y0 + 32, 1, C_TEXT, when);
   g.drawCircle(x + textW(when, 1) + 2, y0 + 33, 1, C_TEXT);
@@ -281,7 +280,7 @@ void drawIss(Adafruit_GFX& g, int W, int H, int top, const View& v, uint16_t bg)
            (int)((p.los - p.aos + 30) / 60));
   printAt(g, x, y0 + 44, 1, C_DIM, b);
   printAt(g, x, y0 + 56, 1, p.visible ? C_OK : C_DIM,
-          tr(p.visible ? "viditeľná voľným okom" : "nebude vidieť (svetlo)"));
+          tr(p.visible ? L("viditeľná voľným okom", "viditelná pouhým okem", "visible to naked eye") : L("nebude vidieť (svetlo)", "nebude vidět (světlo)", "not visible (light)")));
 }
 
 void drawMoonFrame(Adafruit_GFX& s, const View& v, uint32_t ms, uint16_t bg) {
@@ -334,10 +333,10 @@ void drawSkyFrame(Adafruit_GFX& s, const View& v, uint32_t ms, uint16_t bg) {
   s.setTextSize(1);
   s.setTextWrap(false);
   s.setTextColor(C_DIM);
-  s.setCursor(cx - 2, 0);          s.print("S");   // sever hore
-  s.setCursor(s.width() - 5, cy - 3); s.print("V");
-  s.setCursor(0, cy - 3);          s.print("Z");
-  s.setCursor(cx - 2, s.height() - 7); s.print("J");
+  s.setCursor(cx - 2, 0);          s.print(I18n::compass(0));     // sever hore
+  s.setCursor(s.width() - 5, cy - 3); s.print(I18n::compass(90));
+  s.setCursor(0, cy - 3);          s.print(I18n::compass(270));
+  s.setCursor(cx - 2, s.height() - 7); s.print(I18n::compass(180));
 
   if (!v.tle || !v.passCount) {                     // čakanie – krúžiaca ISS
     float a = ms * 0.002f;

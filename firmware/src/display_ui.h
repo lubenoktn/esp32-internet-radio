@@ -25,6 +25,10 @@ namespace UI {
   void updateTitle(const char* title);
   void updateState(bool playing);
   void updateSleep(int minutes);             // odpočet uspávania (-1 = vypnuté)
+  // Vypnuté rádio (v11.1): stav "VYPNUTÉ" na Práve hrá
+  void setPowerOff(bool off);
+  // Odpočet vypínania cez obrazovku Práve hrá (0..100 %)
+  void showPowerOff(int pct);
 
   // Menu (dlhé stlačenie na "Práve hrá"): položky ostávajú platné, kým je menu zobrazené
   void showMenu(const char* title, const char* const* items, int n, int sel);

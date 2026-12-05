@@ -18,6 +18,7 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
+#include "i18n.h"
 
 namespace {
   WebServer server(80);
@@ -38,6 +39,10 @@ namespace {
     doc["fw"]      = Ota::version();
     doc["sleepLeft"] = cb.sleepLeft();
     doc["asleep"]  = cb.asleep();
+    doc["off"]     = cb.isOff();                // vypnuté rádio (v11.1)
+    doc["startVol"] = cb.startVol();           // hlasitosť po zapnutí, 255 = posledná
+    doc["lang"]    = I18n::code();             // jazyk rozhrania (v11)
+    doc["cal"]     = Namedays::calLabel(Namedays::calendar());
     {                                       // displej: jas, nočný režim, šetrič (v8)
       WebUI::Display d = cb.display();
       JsonObject o = doc["disp"].to<JsonObject>();
@@ -108,14 +113,14 @@ namespace {
 
   void handleAdd() {
     int i = Stations::add(server.arg("name"), server.arg("url"));
-    if (i < 0) return fail("Stanicu sa nepodarilo pridat (plny zoznam alebo zla adresa).");
+    if (i < 0) return fail(L("Stanicu sa nepodarilo pridať (plný zoznam alebo zlá adresa).", "Stanici se nepodařilo přidat (plný seznam nebo špatná adresa).", "Could not add the station (list full or bad address)."));
     cb.changed();
     sendState();
   }
 
   void handleRemove() {
     int i = argIndex();
-    if (!Stations::remove(i)) return fail("Stanicu sa nepodarilo zmazat (posledna sa zmazat neda).");
+    if (!Stations::remove(i)) return fail(L("Stanicu sa nepodarilo zmazať (posledná sa zmazať nedá).", "Stanici se nepodařilo smazat (poslední smazat nelze).", "Could not delete the station (the last one cannot be deleted)."));
     cb.removed(i);
     sendState();
   }
@@ -123,7 +128,7 @@ namespace {
   void handleMove() {
     int i = argIndex();
     int d = server.arg("d").toInt() < 0 ? -1 : 1;
-    if (!Stations::move(i, d)) return fail("Posun sa nepodaril.");
+    if (!Stations::move(i, d)) return fail(L("Posun sa nepodaril.", "Přesun se nepodařil.", "Move failed."));
     cb.moved(i, i + d);
     sendState();
   }
@@ -136,7 +141,7 @@ namespace {
 
   void handlePlay() {
     int i = argIndex();
-    if (i < 0 || i >= Stations::count()) return fail("Zly index.");
+    if (i < 0 || i >= Stations::count()) return fail(L("Zlý index.", "Špatný index.", "Bad index."));
     cb.play(i);
     sendState();
   }
@@ -158,7 +163,7 @@ namespace {
   void handleWeatherLoc() {
     if (!server.hasArg("lat") || !server.hasArg("lon")) return fail("Chyba poloha.");
     float la = server.arg("lat").toFloat(), lo = server.arg("lon").toFloat();
-    if (la < -90 || la > 90 || lo < -180 || lo > 180) return fail("Zla poloha.");
+    if (la < -90 || la > 90 || lo < -180 || lo > 180) return fail(L("Zlá poloha.", "Špatná poloha.", "Bad location."));
     String name = server.arg("name");
     name.trim();
     if (!name.length()) name = String(la, 2) + ", " + String(lo, 2);
@@ -374,7 +379,7 @@ namespace {
   }
 
   void handleIssAlertTest() {
-    if (!IssAlert::test()) return fail("Zatiaľ nepoznám žiadny prelet ISS.");
+    if (!IssAlert::test()) return fail(L("Zatiaľ nepoznám žiadny prelet ISS.", "Zatím neznám žádný přelet ISS.", "No ISS pass known yet."));
     sendSky();
   }
 
@@ -382,6 +387,25 @@ namespace {
     if (server.hasArg("mask")) cb.setIdleMask(server.arg("mask").toInt() & 15);
     if (server.hasArg("s"))    cb.setWeatherIdle(constrain(server.arg("s").toInt(), 0, 3600));
     sendSky();
+  }
+
+  // Jazyk rozhrania a kalendár menín (v11): lang=sk|cz|en, cal=SK|CZ
+  void handleLang() {
+    bool ch = false;
+    if (server.hasArg("lang")) {
+      int l = I18n::parse(server.arg("lang").c_str());
+      if (l < 0) return fail("lang = sk / cz / en");
+      if (l != I18n::lang()) { I18n::setLang(l); ch = true; }
+    }
+    if (server.hasArg("cal")) {
+      String c = server.arg("cal");
+      c.toUpperCase();
+      int v = c == "CZ" || c == "CS" || c == "1" ? Namedays::CAL_CZ : c == "SK" || c == "0" ? Namedays::CAL_SK : -1;
+      if (v < 0) return fail("cal = SK / CZ");
+      if (v != Namedays::calendar()) { Namedays::setCalendar(v); ch = true; }
+    }
+    if (ch && cb.langChanged) cb.langChanged();
+    sendState();
   }
 
   void handleNameday() {
@@ -488,13 +512,13 @@ namespace {
     static const char* hosts[] = { "de1.api.radio-browser.info",
                                    "de2.api.radio-browser.info",
                                    "fi1.api.radio-browser.info" };
-    proxy(hosts, 3, "/json/stations/search", "Katalog stanic nie je dostupny.");
+    proxy(hosts, 3, "/json/stations/search", L("Katalóg staníc nie je dostupný.", "Katalog stanic není dostupný.", "Station catalogue unavailable."));
   }
 
   // Záloha pre hľadanie miesta (Open-Meteo geocoding)
   void handleGeocode() {
     static const char* hosts[] = { "geocoding-api.open-meteo.com" };
-    proxy(hosts, 1, "/v1/search", "Hladanie miesta nie je dostupne.");
+    proxy(hosts, 1, "/v1/search", L("Hľadanie miesta nie je dostupné.", "Hledání místa není dostupné.", "Place search unavailable."));
   }
 }
 
@@ -538,6 +562,17 @@ void begin(const Callbacks& callbacks) {
   server.on("/api/sky",              HTTP_GET,  sendSky);
   server.on("/api/idle",             HTTP_POST, handleIdle);
   server.on("/api/nameday",          HTTP_GET,  handleNameday);
+  server.on("/api/lang",             HTTP_POST, handleLang);
+  server.on("/api/startvol",         HTTP_POST, [] {
+    int v = server.arg("v").toInt();
+    if (v < 0 || (v > VOLUME_MAX && v != START_VOL_LAST)) return fail("v = 0..21 / 255");
+    cb.setStartVol((uint8_t)v);
+    sendState();
+  });
+  server.on("/api/power",            HTTP_POST, [] {
+    cb.power(server.arg("on") == "1");
+    sendState();
+  });
   server.on("/api/space/show",       HTTP_POST, [] { cb.showSpace(); sendSky(); });
   server.on("/api/cal/show",         HTTP_POST, [] { cb.showCalendar(); sendSky(); });
   server.on("/api/iss/alert",        HTTP_POST, handleIssAlert);

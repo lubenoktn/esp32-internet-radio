@@ -1,5 +1,6 @@
 #include "astro.h"
 #include <math.h>
+#include "i18n.h"
 
 namespace {
   const double D2R = M_PI / 180.0;
@@ -159,14 +160,14 @@ time_t nextPhase(time_t t, int which) {
 }
 
 const char* phaseName(double e) {
-  if (e < 8 || e >= 352)  return "Nov";
-  if (e < 82)             return "Dorastajúci kosák";
-  if (e < 98)             return "Prvá štvrť";
-  if (e < 172)            return "Dorastajúci Mesiac";
-  if (e < 188)            return "Spln";
-  if (e < 262)            return "Cúvajúci Mesiac";
-  if (e < 278)            return "Posledná štvrť";
-  return "Cúvajúci kosák";
+  if (e < 8 || e >= 352)  return L("Nov", "Nov", "New Moon");
+  if (e < 82)             return L("Dorastajúci kosák", "Dorůstající srpek", "Waxing crescent");
+  if (e < 98)             return L("Prvá štvrť", "První čtvrť", "First quarter");
+  if (e < 172)            return L("Dorastajúci Mesiac", "Dorůstající Měsíc", "Waxing gibbous");
+  if (e < 188)            return L("Spln", "Úplněk", "Full Moon");
+  if (e < 262)            return L("Cúvajúci Mesiac", "Couvající Měsíc", "Waning gibbous");
+  if (e < 278)            return L("Posledná štvrť", "Poslední čtvrť", "Last quarter");
+  return L("Cúvajúci kosák", "Couvající srpek", "Waning crescent");
 }
 
 double moonElevation(time_t t, double lat, double lon) {

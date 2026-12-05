@@ -5,7 +5,7 @@
 
 // Upozornenie pred preletom ISS (od verzie 10).
 // Pár minút pred viditeľným preletom ukáže displej odpočet a smer,
-// a rádio voliteľne povie hlášku (Google TTS, slovensky). Nastavuje sa na
+// a rádio voliteľne povie hlášku (Google TTS, v jazyku rozhrania SK/CZ/EN). Nastavuje sa na
 // webe v záložke Vesmír. Prelety počíta iss.cpp – tu sa len vyberajú.
 namespace IssAlert {
   struct Settings {

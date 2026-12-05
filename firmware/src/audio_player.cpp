@@ -1,5 +1,6 @@
 #include "audio_player.h"
 #include "config.h"
+#include "i18n.h"
 
 #if AUDIO_ENABLED
 // ---------------------------------------------------------------
@@ -103,7 +104,7 @@ static void audioCtl(void*) {
       audio.setVolume(sv);
       vol = -1;                              // po hláške vráť hlasitosť rádia
       Serial.printf("[audio] hlaska: %s\n", speech.c_str());
-      speakingTts = audio.connecttospeech(speech.c_str(), "sk");
+      speakingTts = audio.connecttospeech(speech.c_str(), I18n::code());
       if (!speakingTts) Serial.println("[audio] hlasku sa nepodarilo stiahnut");
       speakingNow = speakingTts;
       speakStart = millis();
@@ -208,8 +209,8 @@ bool speaking() { return speakingNow; }
 const char* streamTitle() {
   xSemaphoreTake(mtx, portMAX_DELAY);
   if (title[0])         strlcpy(titleOut, title, sizeof(titleOut));
-  else if (state == 1)  strlcpy(titleOut, "Pripájam sa...", sizeof(titleOut));
-  else if (state == 3)  strlcpy(titleOut, "Stanica neodpovedá, skúšam znova...", sizeof(titleOut));
+  else if (state == 1)  strlcpy(titleOut, L("Pripájam sa...", "Připojuji se...", "Connecting..."), sizeof(titleOut));
+  else if (state == 3)  strlcpy(titleOut, L("Stanica neodpovedá, skúšam znova...", "Stanice neodpovídá, zkouším znovu...", "Station not responding, retrying..."), sizeof(titleOut));
   else                  titleOut[0] = 0;
   xSemaphoreGive(mtx);
   return titleOut;
