@@ -65,15 +65,20 @@ Všetky piny sa dajú zmeniť v [`firmware/include/config.h`](firmware/include/c
 Ďalšie verzie už nahráš bez kábla: **Build** → web rádia → záložka **Systém** → `firmware.bin`.
 Podrobný návod, ovládanie a riešenie problémov sú v [firmware/README.md](firmware/README.md).
 
-### Ovládanie gombíkom
+### Návod na použitie
+
+Krátky návod pre používateľa (ovládanie gombíkom, vypnutie, uspávanie, nočný režim, ISS, stanice, WiFi) je v [docs/navod.md](docs/navod.md)
+a od verzie 11.4 aj priamo na webe rádia v záložke **Návod** (SK / CZ / EN).
 
 | Obrazovka | Otočenie | Klik | Dvojklik | Podržanie |
 |---|---|---|---|---|
-| Práve hrá | hlasitosť | zoznam staníc | počasie | menu (stop, uspávanie) |
-| Počasie | späť | späť | lietadlá | stop / hrať |
+| Práve hrá | hlasitosť | zoznam staníc | počasie | menu (stop, vypnúť, uspávanie) |
+| Počasie | späť + hlasitosť | späť | lietadlá | stop / hrať |
 | Lietadlá | výber lietadla | späť | vesmír | stop / hrať |
 | Vesmír | ďalší prelet ISS | späť | meniny | stop / hrať |
 | Meniny | listovanie po dňoch | späť | späť | stop / hrať |
+
+Vypnutie: hlasitosť na 0 a ešte raz doľava. Zapnutie: otoč doprava. Podržanie 5 s vymaže WiFi.
 
 ## Krabička
 
@@ -96,7 +101,7 @@ firmware/     PlatformIO projekt (Arduino, ESP32-S3)
   tools/             skripty na generovanie písma a menného kalendára
 enclosure/    krabička v1: OpenSCAD model a STL súbory
   v2/          krabička v2 (menšia, podľa skutočných dielov)
-docs/         obrázky a článok o projekte
+docs/         obrázky, návod na použitie a článok o projekte
 ```
 
 ## Plány

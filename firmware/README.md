@@ -17,6 +17,11 @@ Zvuk ide cez I2S zosilňovač MAX98357A (od verzie 9).
 
 Všetky piny sú v `include/config.h`.
 
+## Novinky vo verzii 11.4
+
+- **Návod na webe**: nová záložka **Návod** (SK / CZ / EN podľa jazyka stránky) – ovládanie gombíkom, vypnutie, uspávanie, nočný režim a šetrič, ISS, stanice, WiFi a aktualizácia. Ten istý návod je v [docs/navod.md](../docs/navod.md).
+- Záložky na webe sa na úzkom mobile zalomia do dvoch riadkov.
+
 ## Novinky vo verzii 11.3
 
 - **Hlasitosť po zapnutí**: na webe pod uspávaním (🔊 Hlasitosť po zapnutí). Rádio po zapnutí prúdu aj po zapnutí gombíkom začne hrať touto hlasitosťou, aby nezačalo hučať. Predvolene 6, voľba „ako naposledy“ vráti pôvodné správanie.
