@@ -65,6 +65,8 @@ Celé sa ovláda jedným enkodérom a cez webovú stránku `http://radio.local` 
 
 ### Zapojenie
 
+![Schéma zapojenia](docs/img/schema-zapojenia.png)
+
 | Diel | Pin modulu | ESP32-S3 |
 |---|---|---|
 | Enkodér KY-040 | CLK / DT / SW | 10 / 11 / 12 |
