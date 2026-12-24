@@ -30,31 +30,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  windows-test:
-    runs-on: windows-latest
-    env:
-      PYTHONUTF8: '1'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: git config --system core.longpaths true
-      - run: pip install platformio
-      - name: Bez opravy (ma padnut)
-        shell: pwsh
-        run: |
-          Copy-Item -Recurse firmware ../old
-          (Get-Content ../old/platformio.ini -Encoding utf8) -notmatch '^extra_scripts' | Set-Content ../old/platformio.ini -Encoding utf8
-          pio run -d ../old -e esp32s3 *> old.log
-          Select-String -Path old.log -Pattern 'error','SUCCESS','FAILED' | Select-Object -First 40 | ForEach-Object Line
-          exit 0
-      - name: S opravou
-        shell: pwsh
-        run: pio run -d firmware -e esp32s3
-      - name: S opravou druhy raz
-        shell: pwsh
-        run: pio run -d firmware -e esp32s3
   build:
     runs-on: ubuntu-latest
     env:
