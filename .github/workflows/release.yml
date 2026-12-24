@@ -42,17 +42,19 @@ jobs:
       - run: git config --system core.longpaths true
       - run: pip install platformio
       - name: Bez opravy (ma padnut)
-        shell: bash
+        shell: pwsh
         run: |
-          cp -r firmware ../old
-          sed -i '/^extra_scripts/d' ../old/platformio.ini
-          pio run -d ../old -e esp32s3 > old.log 2>&1 && echo "UNEXPECTED: PASSED" || echo "FAILED as expected"
-          grep -nE "error|SUCCESS|FAILED" old.log | head -40
+          Copy-Item -Recurse firmware ../old
+          (Get-Content ../old/platformio.ini -Encoding utf8) -notmatch '^extra_scripts' | Set-Content ../old/platformio.ini -Encoding utf8
+          pio run -d ../old -e esp32s3 *> old.log
+          Select-String -Path old.log -Pattern 'error','SUCCESS','FAILED' | Select-Object -First 40 | ForEach-Object Line
+          exit 0
       - name: S opravou
-        shell: bash
-        run: |
-          pio run -d firmware -e esp32s3 | tee new1.log | grep -E "fix_sd|SD @|error|SUCCESS|FAILED"
-          pio run -d firmware -e esp32s3 | grep -E "fix_sd|Installing|error|SUCCESS|FAILED"
+        shell: pwsh
+        run: pio run -d firmware -e esp32s3
+      - name: S opravou druhy raz
+        shell: pwsh
+        run: pio run -d firmware -e esp32s3
   build:
     runs-on: ubuntu-latest
     env:
