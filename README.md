@@ -84,9 +84,9 @@ Celé sa ovláda jedným enkodérom a cez webovú stránku `http://radio.local` 
 
 Všetky piny sa dajú zmeniť v [`firmware/include/config.h`](firmware/include/config.h). Hlasnejší zvuk: pin **GAIN** na MAX98357A (nezapojený 9 dB, na GND 12 dB, cez 100 kΩ na GND 15 dB).
 
-### Voliteľná úprava: stereo
+### Návod: ako by sa dalo spraviť stereo
 
-Rádio je v základe mono. Na stereo treba druhý MAX98357A na tých istých pinoch, druhý reproduktor, odpor 270 kΩ a zmenu jedného riadku vo firmvéri.
+**Aktuálny firmvér je mono, stereo v ňom nie je.** Kto chce, môže si rádio upraviť sám: treba druhý MAX98357A na tých istých pinoch, druhý reproduktor, odpor 270 kΩ a zmeniť jeden riadok vo vlastnej kópii firmvéru.
 Schéma a postup: [**docs/stereo.md**](docs/stereo.md) (zatiaľ nevyskúšané na skutočnom rádiu).
 
 ## Hotový firmvér na stiahnutie

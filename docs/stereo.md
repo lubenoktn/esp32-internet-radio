@@ -1,6 +1,8 @@
-# 🔊 Voliteľná úprava: stereo
+# 🔊 Návod: ako by sa dalo spraviť stereo
 
-Rádio je v základe **mono** – jeden zosilňovač a jeden reproduktor. Ak chceš stereo, pridáš druhý zosilňovač, druhý reproduktor a zmeníš **jeden riadok** vo firmvéri.
+> ℹ️ **Stereo nie je v aktuálnom firmvéri.** Rádio aj hotový `firmware.bin` hrajú mono. Toto je len návod pre toho, kto si chce rádio upraviť sám.
+
+Rádio má jeden zosilňovač a jeden reproduktor. Na stereo pridáš druhý zosilňovač, druhý reproduktor a vo vlastnej kópii firmvéru zmeníš **jeden riadok**.
 
 > **Stav:** postup vychádza z datasheetu MAX98357A a z kódu rádia, na skutočnom rádiu zatiaľ **nebol vyskúšaný**.
 
@@ -44,9 +46,9 @@ Napätím na pine SD si modul vyberá, čo bude hrať:
 
 **Pred pripojením reproduktorov zmeraj** multimetrom napätie medzi SD a GND na pravom module. Má byť asi 0,85 až 1,25 V. Ak je mimo, tvoj modul má iný odpor: pri vyššom napätí daj väčší odpor (napr. 330 kΩ), pri nižšom menší (napr. 220 kΩ).
 
-## Zmena vo firmvéri
+## Zmena vo firmvéri (urobíš si ju sám)
 
-Firmvér teraz oba kanály zmieša do jedného. Bez tejto zmeny budú hrať oba reproduktory, ale **to isté**.
+Aktuálny firmvér oba kanály zmieša do jedného. Bez tejto zmeny budú hrať oba reproduktory, ale **to isté**.
 
 1. Otvor [`firmware/src/audio_player.cpp`](../firmware/src/audio_player.cpp) a nájdi riadok:
    ```cpp
