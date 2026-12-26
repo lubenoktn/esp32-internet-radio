@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include "weather.h"
+#include "room_sensor.h"
 #include "aircraft.h"
 #include "iss_calc.h"
 
@@ -62,6 +63,9 @@ namespace UI {
   // Počasie
   void setWeather(const Weather::Data& d, const char* placeUtf8); // nové údaje
   void showWeather();          // obrazovka "Počasie"
+#if ROOM_SENSOR
+  void setRoom(const RoomSensor::Data& d);                        // izba (variant AHT20)
+#endif
   void animateWeather();       // volať v každom loop() – kreslí ďalšiu snímku
 
   // Lietadlá v okolí

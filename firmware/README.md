@@ -17,6 +17,8 @@ Zvuk ide cez I2S zosilňovač MAX98357A (od verzie 9).
 
 Všetky piny sú v `include/config.h`.
 
+Voliteľný variant so senzorom teploty a vlhkosti AHT20 (SDA 8, SCL 9) je samostatné prostredie `esp32s3-aht20` v `platformio.ini`. Jeho kód (`src/room_*`, bloky `#if ROOM_SENSOR`) sa do hlavného firmvéru neprekladá. Návod: [docs/aht20.md](../docs/aht20.md).
+
 ## Novinky vo verziách 11.5 – 11.15
 
 Podrobnosti ku každej funkcii sú v [návode](../docs/navod.md) a na webe rádia v záložke **Návod**.

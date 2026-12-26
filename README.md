@@ -89,6 +89,11 @@ Všetky piny sa dajú zmeniť v [`firmware/include/config.h`](firmware/include/c
 **Aktuálny firmvér je mono, stereo v ňom nie je.** Kto chce, môže si rádio upraviť sám: treba druhý MAX98357A na tých istých pinoch, druhý reproduktor, odpor 270 kΩ a zmeniť jeden riadok vo vlastnej kópii firmvéru.
 Schéma a postup: [**docs/stereo.md**](docs/stereo.md) (zatiaľ nevyskúšané na skutočnom rádiu).
 
+### Voliteľné: izbová teplota a vlhkosť (AHT20)
+
+Pre rádio so senzorom **AHT20** je **samostatný firmvér** `firmware-aht20.bin`. Hlavný firmvér senzor nepozná a nič sa v ňom nemení.
+Zapojenie, nahratie a korekcia teploty: [**docs/aht20.md**](docs/aht20.md) (na skutočnom rádiu zatiaľ nevyskúšané).
+
 ## Hotový firmvér na stiahnutie
 
 Každá verzia má hotový **`firmware.bin`** v [**Releases**](https://github.com/lubenoktn/esp32-internet-radio/releases/latest) – netreba VS Code ani PlatformIO.
@@ -180,3 +185,5 @@ Dáta: Open-Meteo (CC BY 4.0), adsb.lol (ODbL), CelesTrak, radio-browser.info. H
 1. Zvýš `FW_VERSION` vo [`firmware/include/config.h`](firmware/include/config.h) (napr. `"11.16"`) a voliteľne pridaj popis do `docs/releases/v11.16.md`.
 2. Na GitHube: **Releases → Draft a new release → Choose a tag** → napíš `v11.16` → **Create new tag** → **Publish release**.
 3. Akcia [Release firmvéru](.github/workflows/release.yml) za pár minút zostaví firmvér a priloží `firmware.bin` (a `firmware-full.bin`) k vydaniu.
+
+**Variant AHT20** sa vydáva zvlášť, aby sa nemiešal s hlavným firmvérom: tag `aht20-v11.16` (rovnaké číslo ako `FW_VERSION`) a pred **Publish** zaškrtni **Set as a pre-release**. Súbory priloží akcia [Release variantu AHT20](.github/workflows/release-aht20.yml), popis sa berie z `docs/releases/aht20-v11.16.md`.

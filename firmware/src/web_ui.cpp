@@ -27,6 +27,7 @@
 #include "reminder.h"
 #include "screen_web.h"
 #include "senior.h"
+#include "room_sensor.h"
 
 namespace {
   WebServer server(80);
@@ -821,6 +822,9 @@ void begin(const Callbacks& callbacks) {
   Senior::attachWeb(server);             // režim pre seniorov (v11.14)
   Catalog::attachWeb(server);            // katalóg žánrov a krajín na rádiu (v11.13)
   ScreenWeb::attachWeb(server);          // náhľad displeja + virtuálny enkodér (v11.15)
+#if ROOM_SENSOR
+  RoomSensor::attachWeb(server);         // izbová teplota (variant AHT20)
+#endif
   server.onNotFound([] { server.send(404, "text/plain", "404"); });
   server.begin();
   Serial.printf("[web] http://%s\n", WiFi.localIP().toString().c_str());

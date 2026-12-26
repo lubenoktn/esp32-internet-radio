@@ -31,7 +31,11 @@ const size_t MAX_BODY = 64 * 1024;
 
 // Menné priestory NVS, ktoré sa zálohujú. Zámerne chýba:
 //   nvs.net80211 (WiFi a heslo), "ota" (stav aktualizácie), "iss" (len cache dráhy ISS).
-const char* const NS_LIST[] = { "radio", "weather", "air", "issal", "sched", "oznam", "pripom", "senior" };
+const char* const NS_LIST[] = { "radio", "weather", "air", "issal", "sched", "oznam", "pripom", "senior",
+#if ROOM_SENSOR
+                                "room",              // korekcia senzora (variant AHT20)
+#endif
+};
 
 WebServer* srv = nullptr;
 uint32_t rebootAt = 0;
