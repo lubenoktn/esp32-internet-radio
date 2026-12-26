@@ -84,6 +84,11 @@ Celé sa ovláda jedným enkodérom a cez webovú stránku `http://radio.local` 
 
 Všetky piny sa dajú zmeniť v [`firmware/include/config.h`](firmware/include/config.h). Hlasnejší zvuk: pin **GAIN** na MAX98357A (nezapojený 9 dB, na GND 12 dB, cez 100 kΩ na GND 15 dB).
 
+### Voliteľná úprava: stereo
+
+Rádio je v základe mono. Na stereo treba druhý MAX98357A na tých istých pinoch, druhý reproduktor, odpor 270 kΩ a zmenu jedného riadku vo firmvéri.
+Schéma a postup: [**docs/stereo.md**](docs/stereo.md) (zatiaľ nevyskúšané na skutočnom rádiu).
+
 ## Hotový firmvér na stiahnutie
 
 Každá verzia má hotový **`firmware.bin`** v [**Releases**](https://github.com/lubenoktn/esp32-internet-radio/releases/latest) – netreba VS Code ani PlatformIO.
