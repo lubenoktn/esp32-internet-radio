@@ -151,6 +151,47 @@ void drawStatic(Adafruit_GFX& g, int W, int top, const Weather::Data& d,
   }
 }
 
+#if ROOM_SENSOR
+void drawRoom(Adafruit_GFX& g, int W, int top, const Weather::Data& d,
+              const RoomSensor::Data& room, uint16_t bg) {
+  const int dy = top + ICON_H + 22;                   // riadok s detailmi v drawStatic
+  g.fillRect(0, dy, W, 31, bg);
+
+  if (d.valid) {                                      // vonku: jeden malý riadok
+    const int col = W / 3;
+    char b[24];
+    const char* feels = LcdFont::tr(L("Pocitovo", "Pocitově", "Feels"));
+    int fw = (int)strlen(feels) * 6 + 6;
+    int x = (col - fw - printTemp(g, 0, 0, 1, roundT(d.feels), C_TEXT, false)) / 2;
+    printAt(g, x, dy, 1, C_DIM, feels);
+    printTemp(g, x + fw, dy, 1, roundT(d.feels), C_TEXT);
+    snprintf(b, sizeof(b), "%d km/h", roundT(d.wind));
+    printCentered(g, col + col / 2, dy, 1, C_TEXT, b);
+    const char* hum = LcdFont::tr(L("Vlhkosť", "Vlhkost", "Humidity"));
+    int hw = (int)strlen(hum) * 6 + 6;
+    snprintf(b, sizeof(b), "%d%%", d.humidity);
+    x = 2 * col + (col - hw - (int)strlen(b) * 6) / 2;
+    printAt(g, x, dy, 1, C_DIM, hum);
+    printAt(g, x + hw, dy, 1, C_TEXT, b);
+  }
+
+  // Doma: "Doma 22,4° 45%" veľkým písmom
+  const char* home = L("Doma", "Doma", "Home");
+  char t[12], h[8];
+  snprintf(t, sizeof(t), "%.1f", room.temp);
+  if (I18n::lang() != I18n::EN) if (char* p = strchr(t, '.')) *p = ',';
+  snprintf(h, sizeof(h), "%d%%", roundT(room.hum));
+  const int tw = (int)strlen(t) * 12, y = dy + 13;
+  const int w = 48 + 14 + tw + 8 + 16 + (int)strlen(h) * 12;
+  int x = (W - w) / 2;
+  printAt(g, x, y, 2, C_ACCENT, home);
+  x += 48 + 14;
+  printAt(g, x, y, 2, C_TEXT, t);
+  g.drawCircle(x + tw + 2, y + 2, 2, C_TEXT);
+  printAt(g, x + tw + 8 + 16, y, 2, C_COLD, h);
+}
+#endif
+
 void drawIconFrame(Adafruit_GFX& s, const Weather::Data& d, uint32_t t, uint16_t bg) {
   s.fillScreen(bg);
   if (!d.valid) { spinner(s, ICON_W / 2, ICON_H / 2, t); return; }

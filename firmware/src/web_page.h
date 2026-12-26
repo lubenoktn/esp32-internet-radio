@@ -12,6 +12,7 @@
 // Režim pre seniorov (od verzie 11.14)
 #include <pgmspace.h>
 
+#include "room_page.h"
 static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 <html lang="sk"><head>
 <meta charset="utf-8">
@@ -1746,4 +1747,4 @@ if(/^#(displej|display|lcd)/i.test(location.hash))tab('tD');
 if(/^#(senior|lieky)/i.test(location.hash)){tab('tSe');seRefresh();remRefresh();}
 refresh();setInterval(()=>{refresh();if(otaBusy)return;if(curTab==='tA')airRefresh();if(curTab==='tV')skyRefresh();if(curTab==='tS')otaRefresh();if(curTab==='tN'&&!nPoll)annRefresh();if(curTab==='tN')remRefresh();if(curTab==='tSt')statRefresh();if(curTab==='tSe'){seRefresh();remRefresh();}},5000);
 </script>
-</body></html>)HTML";
+)HTML" ROOM_PAGE R"HTML(</body></html>)HTML";

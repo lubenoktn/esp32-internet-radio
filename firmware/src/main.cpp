@@ -73,6 +73,7 @@
 #include "reminder.h"
 #include "stats.h"
 #include "senior.h"
+#include "room_sensor.h"
 #include "family_cal.h"
 #include "catalog.h"
 
@@ -1453,6 +1454,9 @@ void setup() {
   for (uint32_t t0 = millis(); !Clock::valid() && millis() - t0 < 4000; ) delay(50);  // max 4 s
   UI::bootStep(L("Načítavam počasie...", "Načítám počasí...", "Loading weather..."), 78);
   Weather::begin();
+#if ROOM_SENSOR
+  RoomSensor::begin();                     // izbová teplota (variant AHT20)
+#endif
   Aircraft::begin();
   Iss::begin();
   IssAlert::begin();
@@ -1497,6 +1501,9 @@ void loop() {
     String t;
     if (Announce::take(t)) startAnnounce(t);
   }
+#if ROOM_SENSOR
+  RoomSensor::loop();
+#endif
   sleepLoop();
   powerOffLoop();
   backlightLoop();
@@ -1537,6 +1544,14 @@ void loop() {
       weatherGen = w.gen;
       UI::setWeather(w, Weather::place().c_str());
     }
+
+#if ROOM_SENSOR
+    static uint32_t roomGen = 0;
+    if (RoomSensor::get().gen != roomGen) {
+      roomGen = RoomSensor::get().gen;
+      UI::setRoom(RoomSensor::get());
+    }
+#endif
 
     // Štatistiky počúvania (v11.12): sekunda sa počíta, len keď stanica naozaj hrá
     Stats::tick(playing && !radioOff && AudioPlayer::streaming(),

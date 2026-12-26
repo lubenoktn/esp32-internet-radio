@@ -53,6 +53,9 @@ namespace {
   bool lastPlaying = false;
 
   Weather::Data wData;          // posledné počasie
+#if ROOM_SENSOR
+  RoomSensor::Data roomData;    // izba (variant AHT20)
+#endif
   String        wPlace;         // názov miesta (UTF-8, prevedie ho fit())
   LcdText<GFXcanvas16>* sprite = nullptr;   // sprite pre animovanú ikonu
   uint32_t      lastFrame = 0;
@@ -873,10 +876,23 @@ void showWeather() {
   String desc = toLcd(Weather::describe(wData.code));
   WeatherScreen::drawStatic(tft, W, HEADER_H, wData, fit(wPlace.c_str(), W / 6 - 2).c_str(),
                             desc.c_str(), C_BG);
+#if ROOM_SENSOR
+  if (roomData.valid) WeatherScreen::drawRoom(tft, W, HEADER_H, wData, roomData, C_BG);
+#endif
   paintClock();
   lastFrame = 0;
   animateWeather();
 }
+
+#if ROOM_SENSOR
+void setRoom(const RoomSensor::Data& d) {
+  bool layout = d.valid != roomData.valid;       // riadok "Doma" pribudol alebo zmizol
+  roomData = d;
+  if (view != View::Weather) return;
+  if (layout) showWeather();
+  else if (d.valid) WeatherScreen::drawRoom(tft, W, HEADER_H, wData, roomData, C_BG);
+}
+#endif
 
 void animateWeather() {
   if (view != View::Weather || !sprite) return;

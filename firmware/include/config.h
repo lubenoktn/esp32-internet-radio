@@ -4,7 +4,22 @@
 // ============================================================
 
 // Verzia firmvéru (ukáže sa na webe v záložke Systém)
-#define FW_VERSION    "11.15.1"
+#define FW_VERSION    "11.15.1" FW_VARIANT
+
+// ---------- Variant so senzorom AHT20 (voliteľný, docs/aht20.md) ----------
+// 0 = hlavný firmvér (senzor v ňom nie je). Zapína ho len prostredie
+// esp32s3-aht20 v platformio.ini, tu to nemeň.
+#ifndef ROOM_SENSOR
+#define ROOM_SENSOR   0
+#endif
+#if ROOM_SENSOR
+#define FW_VARIANT    "-AHT20"
+#define PIN_ROOM_SDA   8
+#define PIN_ROOM_SCL   9
+#define ROOM_REFRESH_S 10     // ako často merať (s)
+#else
+#define FW_VARIANT    ""
+#endif
 
 // ---------- Rotačný enkodér KY-040 ----------
 #define PIN_ENC_CLK   10

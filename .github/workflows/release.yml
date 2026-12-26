@@ -31,6 +31,8 @@ concurrency:
 
 jobs:
   build:
+    # Vydania "aht20-v…" patria voliteľnému variantu, viď release-aht20.yml
+    if: ${{ !startsWith(github.event.release.tag_name || github.event.inputs.tag || '', 'aht20-') }}
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.event.release.tag_name || github.event.inputs.tag || github.ref_name }}
